@@ -1,6 +1,104 @@
-@OrderFlow.API_HostAddress = http://localhost:5188
+@baseUrl = http://localhost:5188
 
-GET {{OrderFlow.API_HostAddress}}/weatherforecast/
-Accept: application/json
+# Peticiones listas para Visual Studio, VS Code (REST Client) o Rider.
+# Ejecuta primero "login": las demás reutilizan su token y los ids de las respuestas.
 
-###
+### Login con un usuario demo
+# @name login
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@acme.com",
+  "password": "Password123!"
+}
+
+### Perfil del usuario autenticado
+GET {{baseUrl}}/api/auth/me
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Productos (búsqueda por nombre o SKU, paginado)
+# @name products
+GET {{baseUrl}}/api/products?search=acme&page=1&pageSize=20
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Crear un pedido (reserva stock)
+# @name createOrder
+POST {{baseUrl}}/api/orders
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "customerName": "Constructora Horizonte",
+  "customerEmail": "compras@constructorahorizonte.example",
+  "lines": [
+    { "productId": "{{products.response.body.$.items[0].id}}", "quantity": 2 },
+    { "productId": "{{products.response.body.$.items[1].id}}", "quantity": 1 }
+  ]
+}
+
+### Detalle del pedido (incluye allowedTransitions)
+GET {{baseUrl}}/api/orders/{{createOrder.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Confirmar
+POST {{baseUrl}}/api/orders/{{createOrder.response.body.$.id}}/confirm
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Despachar (la reserva sale del stock físico)
+POST {{baseUrl}}/api/orders/{{createOrder.response.body.$.id}}/ship
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Entregar
+POST {{baseUrl}}/api/orders/{{createOrder.response.body.$.id}}/deliver
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Cancelar (solo en Draft o Confirmed; libera el stock)
+POST {{baseUrl}}/api/orders/{{createOrder.response.body.$.id}}/cancel
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "reason": "El cliente cambió de opinión"
+}
+
+### Pedidos filtrados por estado y fecha (from/to inclusivos, UTC)
+GET {{baseUrl}}/api/orders?status=Confirmed&from=2026-01-01&page=1&pageSize=20
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Ajuste de stock (+ entrada de mercancía, - merma)
+POST {{baseUrl}}/api/products/{{products.response.body.$.items[0].id}}/stock-adjustments
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "quantityChange": 50
+}
+
+### Usuarios del tenant (solo Admin)
+GET {{baseUrl}}/api/users
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Crear un usuario en el tenant (solo Admin)
+POST {{baseUrl}}/api/users
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "email": "bodega@acme.com",
+  "fullName": "Operador de Bodega",
+  "role": "Operator",
+  "password": "Password123!"
+}
+
+### Registrar una empresa nueva (tenant + usuario Admin)
+POST {{baseUrl}}/api/auth/register-tenant
+Content-Type: application/json
+
+{
+  "companyName": "Initech",
+  "slug": "initech",
+  "adminEmail": "admin@initech.com",
+  "adminFullName": "Admin Initech",
+  "password": "Password123!"
+}
