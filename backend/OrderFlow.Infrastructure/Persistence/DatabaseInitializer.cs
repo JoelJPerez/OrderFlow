@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Npgsql;
 using OrderFlow.Infrastructure.Persistence.Seed;
 
 namespace OrderFlow.Infrastructure.Persistence;
@@ -26,22 +27,35 @@ public static class DatabaseInitializer
             .GetRequiredService<ILoggerFactory>()
             .CreateLogger("OrderFlow.DatabaseInitializer");
 
-        if (applyMigrations)
+        try
         {
-            await db.Database.MigrateAsync(cancellationToken);
-            logger.LogInformation("Base de datos al día: migraciones aplicadas.");
+            if (applyMigrations)
+            {
+                await db.Database.MigrateAsync(cancellationToken);
+                logger.LogInformation("Base de datos al día: migraciones aplicadas.");
+            }
+
+            if (seedDemoData)
+            {
+                var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+                var seeded = await DemoDataSeeder.SeedAsync(db, clock, cancellationToken);
+
+                if (seeded)
+                    logger.LogInformation(
+                        "Datos demo cargados: tenants 'acme' y 'globex' (usuarios demo en el README).");
+                else
+                    logger.LogInformation("La base ya tiene tenants: se omite la carga de datos demo.");
+            }
         }
-
-        if (seedDemoData)
+        catch (NpgsqlException ex)
         {
-            var clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
-            var seeded = await DemoDataSeeder.SeedAsync(db, clock, cancellationToken);
-
-            if (seeded)
-                logger.LogInformation(
-                    "Datos demo cargados: tenants 'acme' y 'globex' (usuarios demo en el README).");
-            else
-                logger.LogInformation("La base ya tiene tenants: se omite la carga de datos demo.");
+            // Error de conexión o de credenciales: explicar la causa típica antes de caer
+            logger.LogCritical(ex,
+                "No se pudo inicializar PostgreSQL en {DataSource}: {Message}. Verifica que el contenedor " +
+                "esté corriendo (docker compose -f docker-compose.dev.yml up -d) y que la cadena de " +
+                "conexión use el puerto 5434 y las credenciales del compose.",
+                db.Database.GetDbConnection().DataSource, ex.Message);
+            throw;
         }
     }
 }
