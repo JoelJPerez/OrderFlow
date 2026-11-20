@@ -16,10 +16,10 @@ public static class DependencyInjection
         services.AddScoped<ITenantProvider, TenantProvider>();
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IAppDbContext>(sp => sp.GetRequiredService<AppDbContext>());
-
         services.AddDbContext<AppDbContext>(options =>
-            options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));
-
+            options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));     
+        services.AddScoped<ICurrentUserService, CurrentUserService>();
+        
         return services;
     }
 }
