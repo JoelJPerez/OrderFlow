@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OrderFlow.Application.Common.Models;
+using OrderFlow.Application.Features.Products.AdjustStock;
 using OrderFlow.Application.Features.Products.Common;
 using OrderFlow.Application.Features.Products.CreateProduct;
 using OrderFlow.Application.Features.Products.DeleteProduct;
@@ -58,7 +59,15 @@ public class ProductsController : ControllerBase
         await _sender.Send(new DeleteProductCommand(id), ct);
         return NoContent();
     }
+
+    /// <summary>Ajuste de stock: positivo = entrada de mercancía, negativo = merma.</summary>
+    [HttpPost("{id:guid}/stock-adjustments")]
+    public async Task<ActionResult<ProductDto>> AdjustStock(
+        Guid id, StockAdjustmentRequest request, CancellationToken ct)
+        => Ok(await _sender.Send(new AdjustStockCommand(id, request.QuantityChange), ct));
 }
 
 public record UpdateProductRequest(
     string Name, string? Description, decimal UnitPrice, bool IsActive);
+
+public record StockAdjustmentRequest(int QuantityChange);
