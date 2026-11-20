@@ -2,7 +2,6 @@
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Domain.Common;
 using OrderFlow.Domain.Entities;
-using System.Reflection.Emit;
 
 namespace OrderFlow.Infrastructure.Persistence;
 
@@ -58,13 +57,22 @@ public class AppDbContext : DbContext, IAppDbContext
             e.HasOne(i => i.Product)
              .WithOne(p => p.Inventory)
              .HasForeignKey<InventoryItem>(i => i.ProductId);
+
+            // uint + IsRowVersion → Npgsql lo mapea a la columna de sistema xmin
+            // (no crea columna nueva): concurrencia optimista sin costo de almacenamiento.
+            e.Property(i => i.RowVersion).IsRowVersion();
         });
 
         modelBuilder.Entity<Order>(e =>
         {
             e.HasIndex(o => new { o.TenantId, o.OrderNumber }).IsUnique();
+            // Índices para los listados del lado de lectura (filtro por estado, orden por fecha)
+            e.HasIndex(o => new { o.TenantId, o.Status });
+            e.HasIndex(o => new { o.TenantId, o.CreatedAt });
             e.Property(o => o.OrderNumber).HasMaxLength(32).IsRequired();
             e.Property(o => o.CustomerName).HasMaxLength(200).IsRequired();
+            e.Property(o => o.CustomerEmail).HasMaxLength(320);
+            e.Property(o => o.CancellationReason).HasMaxLength(500);
             e.Property(o => o.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(o => o.Total).HasPrecision(18, 2);
             e.HasOne(o => o.CreatedBy)
@@ -75,6 +83,8 @@ public class AppDbContext : DbContext, IAppDbContext
 
         modelBuilder.Entity<OrderItem>(e =>
         {
+            e.Property(oi => oi.Sku).HasMaxLength(64).IsRequired();
+            e.Property(oi => oi.ProductName).HasMaxLength(200).IsRequired();
             e.Property(oi => oi.UnitPrice).HasPrecision(18, 2);
             e.HasOne(oi => oi.Order)
              .WithMany(o => o.Items)
