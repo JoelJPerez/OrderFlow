@@ -1,5 +1,6 @@
 ﻿using System.Text.Json;
 using OrderFlow.Application.Common.Exceptions;
+using OrderFlow.Domain.Common;
 
 namespace OrderFlow.API.Middleware;
 
@@ -39,6 +40,9 @@ public class ExceptionHandlingMiddleware
                 (StatusCodes.Status404NotFound, nfe.Message, null),
             ConflictException ce =>
                 (StatusCodes.Status409Conflict, ce.Message, null),
+            // Regla de negocio violada: la petición es válida, el estado no lo permite
+            DomainException de =>
+                (StatusCodes.Status422UnprocessableEntity, de.Message, null),
             _ =>
                 (StatusCodes.Status500InternalServerError,
                  "Ocurrió un error interno en el servidor.", null)

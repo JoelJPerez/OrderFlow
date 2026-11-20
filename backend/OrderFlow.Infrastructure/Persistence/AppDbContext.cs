@@ -1,4 +1,6 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using OrderFlow.Application.Common.Exceptions;
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Domain.Common;
 using OrderFlow.Domain.Entities;
@@ -138,7 +140,32 @@ public class AppDbContext : DbContext, IAppDbContext
         modelBuilder.Entity<T>().HasQueryFilter(e => !e.IsDeleted);
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+    {
+        ApplyAuditAndTenantRules();
+
+        try
+        {
+            return await base.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            // xmin cambió entre la lectura y el guardado: otra petición modificó la fila
+            throw new ConflictException(
+                "El registro fue modificado por otra operación al mismo tiempo. Recarga los datos e intenta de nuevo.", ex);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is PostgresException
+        {
+            SqlState: PostgresErrorCodes.UniqueViolation
+        })
+        {
+            // Red de seguridad: dos peticiones simultáneas pasaron la validación previa de
+            // unicidad; el índice único de la base de datos rechaza a la segunda.
+            throw new ConflictException("Ya existe un registro con esos datos únicos.", ex);
+        }
+    }
+
+    private void ApplyAuditAndTenantRules()
     {
         var tenantId = _tenantProvider.TenantId;
 
@@ -168,7 +195,5 @@ public class AppDbContext : DbContext, IAppDbContext
                     break;
             }
         }
-
-        return base.SaveChangesAsync(cancellationToken);
     }
 }
