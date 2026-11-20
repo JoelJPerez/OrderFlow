@@ -5,6 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 using OrderFlow.API.Authorization;
 using OrderFlow.Application;
 using OrderFlow.Infrastructure;
+using OrderFlow.Infrastructure.Persistence;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -68,6 +69,14 @@ builder.Services
 builder.Services.AddAuthorizationBuilder().AddOrderFlowPolicies();
 
 var app = builder.Build();
+
+// Base de datos: en Development se aplican las migraciones y se cargan datos demo al
+// arrancar (clonar + docker compose + F5). En otros entornos es opt-in por configuración.
+var applyMigrations = app.Configuration.GetValue<bool?>("Database:MigrateOnStartup")
+                      ?? app.Environment.IsDevelopment();
+var seedDemoData = app.Configuration.GetValue<bool?>("Database:SeedDemoData")
+                   ?? app.Environment.IsDevelopment();
+await app.Services.InitializeDatabaseAsync(applyMigrations, seedDemoData);
 
 app.UseMiddleware<OrderFlow.API.Middleware.ExceptionHandlingMiddleware>();
 
