@@ -39,7 +39,9 @@ public class AppDbContext : DbContext, IAppDbContext
 
         modelBuilder.Entity<User>(e =>
         {
-            e.HasIndex(u => new { u.TenantId, u.Email }).IsUnique();
+            // Email único GLOBAL (el login busca solo por email). Índice filtrado: un
+            // usuario eliminado (soft delete) no bloquea reutilizar su email.
+            e.HasIndex(u => u.Email).IsUnique().HasFilter("\"IsDeleted\" = false");
             e.Property(u => u.Email).HasMaxLength(320).IsRequired();
             e.Property(u => u.FullName).HasMaxLength(200).IsRequired();
             e.Property(u => u.Role).HasConversion<string>().HasMaxLength(20);
@@ -47,7 +49,8 @@ public class AppDbContext : DbContext, IAppDbContext
 
         modelBuilder.Entity<Product>(e =>
         {
-            e.HasIndex(p => new { p.TenantId, p.Sku }).IsUnique();
+            // SKU único por tenant, ignorando productos eliminados (soft delete)
+            e.HasIndex(p => new { p.TenantId, p.Sku }).IsUnique().HasFilter("\"IsDeleted\" = false");
             e.Property(p => p.Sku).HasMaxLength(64).IsRequired();
             e.Property(p => p.Name).HasMaxLength(200).IsRequired();
             e.Property(p => p.UnitPrice).HasPrecision(18, 2);

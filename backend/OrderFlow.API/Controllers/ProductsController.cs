@@ -1,6 +1,7 @@
 ﻿using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using OrderFlow.API.Authorization;
 using OrderFlow.Application.Common.Models;
 using OrderFlow.Application.Features.Products.AdjustStock;
 using OrderFlow.Application.Features.Products.Common;
@@ -14,7 +15,7 @@ namespace OrderFlow.API.Controllers;
 
 [ApiController]
 [Route("api/products")]
-[Authorize]   // ← todo el CRUD requiere token; sin token no hay tenant, no hay datos
+[Authorize]   // ← lecturas: cualquier usuario autenticado; escrituras: según la política
 public class ProductsController : ControllerBase
 {
     private readonly ISender _sender;
@@ -39,6 +40,7 @@ public class ProductsController : ControllerBase
         => Ok(await _sender.Send(new GetProductByIdQuery(id), ct));
 
     [HttpPost]
+    [Authorize(Policy = Policies.ManageCatalog)]
     public async Task<ActionResult<ProductDto>> CreateProduct(
         CreateProductCommand command, CancellationToken ct)
     {
@@ -47,6 +49,7 @@ public class ProductsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
+    [Authorize(Policy = Policies.ManageCatalog)]
     public async Task<ActionResult<ProductDto>> UpdateProduct(
         Guid id, UpdateProductRequest request, CancellationToken ct)
         => Ok(await _sender.Send(
@@ -54,6 +57,7 @@ public class ProductsController : ControllerBase
                 request.UnitPrice, request.IsActive), ct));
 
     [HttpDelete("{id:guid}")]
+    [Authorize(Policy = Policies.ManageCatalog)]
     public async Task<IActionResult> DeleteProduct(Guid id, CancellationToken ct)
     {
         await _sender.Send(new DeleteProductCommand(id), ct);
@@ -62,6 +66,7 @@ public class ProductsController : ControllerBase
 
     /// <summary>Ajuste de stock: positivo = entrada de mercancía, negativo = merma.</summary>
     [HttpPost("{id:guid}/stock-adjustments")]
+    [Authorize(Policy = Policies.ManageInventory)]
     public async Task<ActionResult<ProductDto>> AdjustStock(
         Guid id, StockAdjustmentRequest request, CancellationToken ct)
         => Ok(await _sender.Send(new AdjustStockCommand(id, request.QuantityChange), ct));

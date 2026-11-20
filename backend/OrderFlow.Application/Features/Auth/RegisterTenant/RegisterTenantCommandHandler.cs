@@ -30,9 +30,19 @@ public class RegisterTenantCommandHandler
         if (slugTaken)
             throw new ConflictException($"El slug '{request.Slug}' ya está en uso.");
 
+        // El login busca solo por email: un email repetido en otro tenant volvería
+        // ambiguo el inicio de sesión, así que también es único globalmente.
+        var email = request.AdminEmail.Trim().ToLowerInvariant();
+        var emailTaken = await _db.Users
+            .IgnoreQueryFilters()
+            .AnyAsync(u => u.Email == email && !u.IsDeleted, cancellationToken);
+
+        if (emailTaken)
+            throw new ConflictException($"El email '{email}' ya está registrado.");
+
         var tenant = new Tenant
         {
-            Name = request.CompanyName,
+            Name = request.CompanyName.Trim(),
             Slug = request.Slug
         };
 
@@ -40,8 +50,8 @@ public class RegisterTenantCommandHandler
         {
             TenantId = tenant.Id, // explícito: aún no hay TenantProvider con valor
             Tenant = tenant,
-            Email = request.AdminEmail.ToLowerInvariant(),
-            FullName = request.AdminFullName,
+            Email = email,
+            FullName = request.AdminFullName.Trim(),
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             Role = UserRole.Admin
         };
