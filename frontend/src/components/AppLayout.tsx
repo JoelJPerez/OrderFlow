@@ -1,6 +1,7 @@
-import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
+import InventoryIcon from '@mui/icons-material/Inventory2Outlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
+import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import AppBar from '@mui/material/AppBar'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
@@ -33,7 +34,10 @@ interface NavItem {
   capability?: Capability
 }
 
-const navItems: NavItem[] = [{ label: 'Dashboard', to: '/', icon: <DashboardIcon /> }]
+const navItems: NavItem[] = [
+  { label: 'Dashboard', to: '/', icon: <DashboardIcon /> },
+  { label: 'Productos', to: '/products', icon: <InventoryIcon /> },
+]
 
 const roleColor: Record<UserRole, 'primary' | 'secondary' | 'default'> = {
   Admin: 'primary',

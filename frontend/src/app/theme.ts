@@ -22,6 +22,7 @@ export const theme = createTheme(
         defaultProps: { disableElevation: true },
         styleOverrides: { root: { textTransform: 'none', fontWeight: 600 } },
       },
+      MuiToggleButton: { styleOverrides: { root: { textTransform: 'none', fontWeight: 600 } } },
       MuiCard: { defaultProps: { variant: 'outlined' } },
       MuiTextField: { defaultProps: { fullWidth: true } },
     },

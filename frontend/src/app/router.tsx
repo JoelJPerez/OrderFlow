@@ -27,6 +27,10 @@ export const router = createBrowserRouter([
             lazy: { Component: async () => (await import('../features/dashboard/DashboardPage')).default },
           },
           {
+            path: 'products',
+            lazy: { Component: async () => (await import('../features/products/ProductsPage')).default },
+          },
+          {
             path: '*',
             element: (
               <StatusScreen
