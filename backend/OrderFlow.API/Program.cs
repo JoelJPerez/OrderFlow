@@ -9,6 +9,14 @@ using OrderFlow.Application;
 using OrderFlow.Infrastructure;
 using OrderFlow.Infrastructure.Persistence;
 
+// "migrate [--seed]": aplica las migraciones de las dos bases (y opcionalmente los datos demo)
+// y termina, sin levantar Kestrel ni el sync. Es el paso de despliegue que corre antes de la
+// nueva versión (servicio migrator en Docker Compose, tarea ECS de una sola ejecución en AWS).
+var migrateCommand = args is ["migrate", ..];
+var seedOnMigrate = migrateCommand && args.Contains("--seed");
+if (migrateCommand)
+    args = args.Skip(1).Where(arg => arg != "--seed").ToArray();
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
@@ -66,13 +74,20 @@ builder.Services.AddOrderFlowProxyAndCors();
 
 var app = builder.Build();
 
+if (migrateCommand)
+{
+    await app.Services.InitializeDatabaseAsync(applyMigrations: true, seedDemoData: seedOnMigrate);
+    return;
+}
+
 // Falla al arrancar, no en el primer login: en producción el secreto llega por variable de entorno
 if (app.Configuration["Jwt:Secret"] is not { Length: >= 32 })
     throw new InvalidOperationException(
         "Falta 'Jwt:Secret' o tiene menos de 32 caracteres (en contenedores: variable Jwt__Secret).");
 
 // Base de datos: en Development se aplican las migraciones y se cargan datos demo al
-// arrancar (clonar + docker compose + F5). En otros entornos es opt-in por configuración.
+// arrancar (clonar + docker compose + F5). En producción las aplica el comando "migrate",
+// porque con varias instancias cada una intentaría migrar al arrancar.
 var applyMigrations = app.Configuration.GetValue<bool?>("Database:MigrateOnStartup")
                       ?? app.Environment.IsDevelopment();
 var seedDemoData = app.Configuration.GetValue<bool?>("Database:SeedDemoData")
