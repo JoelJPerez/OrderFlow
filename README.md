@@ -1,8 +1,10 @@
 # OrderFlow
 
+[![CI](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml)
+
 Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architecture and CQRS, and a React 19 single-page app. Companies (tenants) manage their catalog, inventory, orders and users, and their data stays isolated from other companies by construction.
 
-> **Status:** Sprint 3 is complete: an inventory ledger, a SQL Server reporting warehouse fed by an incremental sync, analytics endpoints and an analytics page. Next: Docker images and AWS deployment. See the [roadmap](#roadmap).
+> **Status:** Sprint 4, part A is complete: production Docker images, a production-style Compose stack, GitHub Actions CI, health checks, migrations as a deployment step, and the AWS infrastructure in Terraform. The Terraform is validated but **not applied**, to avoid AWS costs. See [Deployment](#deployment) and the [roadmap](#roadmap).
 
 ## Highlights
 
@@ -65,7 +67,7 @@ Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architect
 ### Tests
 
 - **92 domain tests:** the full transition table, line rules, reservations, the ledger and inventory invariants. A random sequence of 5,000 operations runs with a fixed seed and checks that the ledger always matches the stock.
-- **39 integration tests:** the real API (`WebApplicationFactory<Program>`) on a throwaway PostgreSQL and SQL Server started in parallel by Testcontainers, with the real migrations. They cover:
+- **43 integration tests:** the real API (`WebApplicationFactory<Program>`) on a throwaway PostgreSQL and SQL Server started in parallel by Testcontainers, with the real migrations. They cover:
   - tenant isolation, including the dashboard view, every report and row-level security on hand-written SQL;
   - the sync: first copy, idempotent re-runs, later changes, a late commit inside the lookback, soft deletes and concurrent runs;
   - every report against hand-computed numbers (fixed dates are set in PostgreSQL), and sales matching the dashboard;
@@ -73,7 +75,8 @@ Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architect
   - gapless numbering when concurrent orders fail;
   - roles;
   - the error contract;
-  - the dashboard aggregates.
+  - the dashboard aggregates;
+  - health checks (including a degraded reporting database) and CORS by configuration.
 
 ## Architecture
 
@@ -93,7 +96,7 @@ flowchart LR
 A request flows through these steps:
 
 ```text
-HTTP → exception middleware → CORS (Development) → JWT authentication → authorization policy → controller
+HTTP → forwarded headers (behind a proxy) → exception middleware → CORS (only with configured origins) → JWT authentication → authorization policy → controller
      → MediatR → ValidationBehavior → TransactionBehavior (opt-in) → handler
      → AppDbContext (tenant + soft-delete query filters) → PostgreSQL
      → ReportingDbContext (tenant query filter + SESSION_CONTEXT for row-level security) → SQL Server
@@ -118,18 +121,37 @@ stateDiagram-v2
 - **Backend:** .NET 10 (LTS), ASP.NET Core, MediatR 12, FluentValidation 11, EF Core 10 with Npgsql and SQL Server providers, PostgreSQL 16, SQL Server 2022, JWT bearer authentication, BCrypt, Swagger/OpenAPI.
 - **Frontend:** React 19, TypeScript 7, Vite 8, Redux Toolkit with RTK Query, React Router 8, MUI 9, MUI X (DataGrid, Charts, Date Pickers), react-hook-form, zod 4 and oxlint.
 - **Tests:** xUnit, `Microsoft.AspNetCore.Mvc.Testing` and Testcontainers for PostgreSQL and SQL Server.
-- **Tooling:** Docker Compose for local PostgreSQL and SQL Server.
+- **Delivery:** Docker (multi-stage images, Ubuntu chiseled runtime, nginx), Docker Compose, GitHub Actions, Terraform for AWS (ECR, ECS Fargate, ALB, RDS, S3, CloudFront, Secrets Manager).
 
 ## Getting started
 
-You need the .NET 10 SDK, Node.js 22.22 or newer (tested with Node 26 LTS) and Docker.
+### Run everything with Docker
 
-### API
+Docker is the only requirement. This starts the production images: nginx with the SPA, the API, the migrations step, PostgreSQL and SQL Server.
 
 ```bash
 git clone https://github.com/JoelJPerez/OrderFlow.git
 cd OrderFlow
+cp .env.example .env            # on Windows: copy .env.example .env
+docker compose up -d --build --wait
+```
 
+Open <http://localhost:8080> and sign in with a [demo user](#demo-users). The first build takes a few minutes. SQL Server needs about 2 GB of memory for Docker.
+
+- **Only the web container is published.** nginx serves the SPA and proxies `/api` and `/health` to the API, so the browser sees a single origin. The API and both databases stay on the internal network, so nothing clashes with local installs.
+- **Migrations run before the API.** The `migrator` service runs the API image with `migrate --seed`. It applies both schemas, loads the demo data into an empty database and exits. The API starts only after it exits with code 0.
+- **Checks:**
+  - `curl http://localhost:8080/health/ready` reports both databases;
+  - `docker compose ps -a` shows `migrator` as `Exited (0)`.
+- **Reset:** `docker compose down -v` deletes the data.
+
+### Local development
+
+You need the .NET 10 SDK, Node.js 22.22 or newer (tested with Node 26 LTS) and Docker.
+
+#### API
+
+```bash
 # PostgreSQL 16 on localhost:5434 and SQL Server 2022 on localhost:1435
 docker compose -f docker-compose.dev.yml up -d --wait
 
@@ -145,7 +167,7 @@ The compose file publishes PostgreSQL on port **5434** and SQL Server on port **
 
 `backend/OrderFlow.API/OrderFlow.API.http` has ready-to-run requests for Visual Studio, VS Code or Rider.
 
-### Frontend
+#### Frontend
 
 With the API running:
 
@@ -163,7 +185,7 @@ Open <http://localhost:5173> and pick one of the demo accounts on the login page
 | `npm run lint` | oxlint; warnings fail the run |
 | `npm run build` | Type check with `tsc -b`, then the production bundle in `dist/` |
 
-### Tests
+#### Tests
 
 ```bash
 dotnet test backend/OrderFlow.slnx
@@ -213,7 +235,8 @@ backend/
                              read models, pipeline behaviors, interfaces implemented by Infrastructure
   OrderFlow.Infrastructure/  AppDbContext, migrations (including the dashboard view), JWT, tenant provider, demo seeder
     Reporting/               ReportingDbContext, RLS interceptor, SQL Server migrations, Sync/ (synchronizer and worker)
-  OrderFlow.API/             thin controllers, authorization policies, exception middleware
+  OrderFlow.API/             thin controllers, authorization policies, exception middleware,
+                             Hosting/ (health checks, forwarded headers, CORS), Dockerfile
   tests/
     OrderFlow.Domain.Tests/        state machine and inventory invariants
     OrderFlow.IntegrationTests/    API + Testcontainers PostgreSQL and SQL Server
@@ -222,8 +245,63 @@ frontend/
   src/api/                   RTK Query base API, ProblemDetails normalization
   src/features/<feature>/    endpoints, pages, dialogs and schemas per feature: auth, dashboard, analytics, products, orders, users
   src/components/            layout and shared UI (DataGrid wrapper, form fields, dialogs)
-docker-compose.dev.yml       local PostgreSQL and SQL Server
+  nginx/                     nginx config for the production image (SPA fallback, /api proxy)
+infra/terraform/             AWS infrastructure (see its README)
+.github/workflows/           ci.yml (every push and PR), deploy.yml (manual)
+docker-compose.yml           production-style stack built from the images
+docker-compose.dev.yml       local PostgreSQL and SQL Server for development
 ```
+
+## Deployment
+
+> The AWS infrastructure is defined in Terraform and validated in CI (`terraform fmt -check` and `terraform validate`), but it has **not been applied**, to avoid AWS costs. Everything else in this section runs locally and in CI.
+
+```mermaid
+flowchart LR
+    USER(["Browser"]) -->|HTTPS| CF["CloudFront<br/>one origin for SPA and API"]
+    CF -->|"default · OAC"| S3[("S3<br/>SPA build")]
+    CF -->|"/api/* · /health/*<br/>X-Origin-Verify header"| ALB["Application Load Balancer<br/>CloudFront prefix list only"]
+    ALB -->|"/health/ready"| API["ECS Fargate<br/>API service"]
+    MIG["ECS one-off task<br/>migrate"] --> PG
+    MIG --> MS
+    API --> PG[("RDS PostgreSQL 16")]
+    API --> MS[("RDS SQL Server Express<br/>reporting")]
+    SM["Secrets Manager<br/>connection strings · JWT key"] -.->|"injected at task start"| API
+    SM -.-> MIG
+    ECR["ECR<br/>API image"] -.-> API
+    GH["GitHub Actions<br/>OIDC role"] -->|"push image · run migrate · update service · sync SPA"| ECR
+```
+
+### Containers
+
+- **API image.** It builds with the .NET 10 SDK and runs on `aspnet:10.0-noble-chiseled-extra`: no shell, no package manager, a non-root user and a read-only root filesystem. The `extra` variant includes ICU, which the API needs because validation messages are forced to `CultureInfo("es")`. Invariant globalization mode would break them.
+- **Frontend image.** It builds with Node 26 and runs on unprivileged nginx. Hashed assets are cached for a year, `index.html` is never cached, and unknown paths fall back to `index.html` for React Router. The SPA calls `/api` on its own origin.
+- **One image, two roles.** `dotnet OrderFlow.API.dll migrate [--seed]` applies the PostgreSQL and SQL Server migrations and exits, without starting Kestrel or the sync. It is the `migrator` service in Compose and a one-off ECS task in AWS. Outside Development the API never migrates on startup.
+
+### Production concerns in the API
+
+| Concern | How |
+| --- | --- |
+| Health checks | `/health/live` checks only the process. `/health/ready` checks PostgreSQL (failure means Unhealthy) and SQL Server (failure means Degraded, which still returns 200, so a reporting outage keeps the API in the load balancer). The JSON response has no exception messages. |
+| Forwarded headers | `ForwardedHeaders:Enabled` turns on `X-Forwarded-For` and `X-Forwarded-Proto`, so logs see the client IP. `ForwardLimit` is 2 behind CloudFront and the ALB. |
+| CORS | Configured in every environment from `Cors:AllowedOrigins`. In production the list is empty because the SPA and the API share an origin. If the frontend moves to another domain, add it to the list. |
+| Secrets | Connection strings and the JWT key come from environment variables, which ECS fills from Secrets Manager. The API refuses to start without a JWT key of at least 32 characters. |
+
+### CI/CD
+
+- **`ci.yml`** runs on every push and pull request, in five parallel jobs:
+  - backend build and all tests, including the Testcontainers integration tests on the runner's Docker;
+  - frontend lint and build;
+  - both images built and the Compose stack started, with a smoke test through nginx (health, SPA routes, login, migrator exit code);
+  - `terraform fmt -check` and `terraform validate`, with no backend and no credentials;
+  - `actionlint` on the workflows.
+- **`deploy.yml`** only runs by hand. It assumes an AWS role through GitHub OIDC, so there are no stored access keys. It then:
+  1. pushes the image to ECR, tagged with the commit SHA;
+  2. runs the migrations as a one-off task and stops if they fail;
+  3. rolls out the service, with a circuit breaker that rolls back;
+  4. syncs the SPA to S3 and invalidates `index.html`.
+
+See [infra/terraform/README.md](infra/terraform/README.md) for the resources and how to apply them.
 
 ## Design decisions
 
@@ -238,7 +316,10 @@ docker-compose.dev.yml       local PostgreSQL and SQL Server
 - **A plain view as the dashboard read model.** It is always consistent with the orders and needs no synchronization. If volume grows, the same contract can be backed by a materialized view or by projection tables, without touching the handler.
 - **Gapless numbering serializes order creation within a tenant.** That's fine for B2B volumes. A high-volume tenant could switch to a PostgreSQL sequence and accept gaps.
 - **Emails are unique across tenants.** Login identifies users by email alone, without a tenant picker, so the same email in two tenants would make it ambiguous.
-- **Migrations run at startup only in Development.** With several instances in production they should run as a deployment step.
+- **Migrations are a deployment step, not a startup task.** With several instances, each one would try to migrate on startup, and a failed migration would leave the service crash-looping. A one-off task that must exit 0 before the rollout keeps schema changes ordered and visible in the pipeline. Development keeps migrating on startup for a clone-and-run experience.
+- **One origin in production.** CloudFront serves the SPA from S3 and routes `/api/*` to the ALB, so there are no CORS preflights and no CORS policy to get wrong. The SPA fallback is a CloudFront Function rather than custom error responses, which would also turn the API's 404 problem details into `index.html`.
+- **A chiseled runtime image.** No shell and no package manager means less to patch and less to exploit. The `extra` variant keeps ICU for the Spanish messages. The cost is no `curl` for container health checks, so the load balancer checks `/health/ready` over HTTP.
+- **Reporting outages degrade the API without taking it down.** The SQL Server check reports Degraded, so orders keep flowing while analytics are unavailable.
 - **The JWT is kept in `localStorage`.** The session survives reloads, at the cost of exposure to XSS. The hardening path is an httpOnly cookie issued by a backend-for-frontend.
 - **The UI mirrors permissions but never enforces them.** Hiding a button is a convenience, and every request is authorized again by the API.
 - **Each integration test registers its own tenants.** Tenant isolation keeps tests independent, so one container serves the whole run with no cleanup between tests. The test server runs with an English culture, so the tests prove the messages stay in Spanish on any host.
@@ -256,4 +337,9 @@ docker-compose.dev.yml       local PostgreSQL and SQL Server
   - SQL Server reporting warehouse with row-level security;
   - incremental, idempotent sync;
   - analytics endpoints and an analytics page with MUI X Charts.
-- [ ] **Sprint 4:** Docker images, AWS deployment (ECR, ECS Fargate, RDS, S3 + CloudFront), infrastructure as code and GitHub Actions CI/CD
+- [x] **Sprint 4, part A:**
+  - multi-stage Docker images and a production-style Compose stack;
+  - health checks, forwarded headers, CORS by configuration and migrations as a deployment step;
+  - GitHub Actions CI and a manual deploy workflow;
+  - Terraform for AWS, validated but not applied.
+- [ ] **Sprint 4, part B:** apply the Terraform, a custom domain with ACM, and separate SQL Server logins for the API (read-only) and the sync.
