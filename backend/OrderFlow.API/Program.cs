@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using OrderFlow.API.Authorization;
+using OrderFlow.API.Hosting;
 using OrderFlow.Application;
 using OrderFlow.Infrastructure;
 using OrderFlow.Infrastructure.Persistence;
@@ -59,21 +60,16 @@ builder.Services
 
 builder.Services.AddAuthorizationBuilder().AddOrderFlowPolicies();
 
-// CORS solo en Development: el servidor de Vite corre en otro origen (localhost:5173).
-// El token viaja en el header Authorization, así que no hacen falta credenciales (cookies).
-const string FrontendCorsPolicy = "Frontend";
-if (builder.Environment.IsDevelopment())
-{
-    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
-                         ?? ["http://localhost:5173"];
-
-    builder.Services.AddCors(options => options.AddPolicy(FrontendCorsPolicy, policy => policy
-        .WithOrigins(allowedOrigins)
-        .AllowAnyHeader()
-        .AllowAnyMethod()));
-}
+// Forwarded headers y CORS por configuración. En Development el servidor de Vite corre en otro
+// origen (localhost:5173); en producción el SPA y la API comparten origen.
+builder.Services.AddOrderFlowProxyAndCors();
 
 var app = builder.Build();
+
+// Falla al arrancar, no en el primer login: en producción el secreto llega por variable de entorno
+if (app.Configuration["Jwt:Secret"] is not { Length: >= 32 })
+    throw new InvalidOperationException(
+        "Falta 'Jwt:Secret' o tiene menos de 32 caracteres (en contenedores: variable Jwt__Secret).");
 
 // Base de datos: en Development se aplican las migraciones y se cargan datos demo al
 // arrancar (clonar + docker compose + F5). En otros entornos es opt-in por configuración.
@@ -83,6 +79,9 @@ var seedDemoData = app.Configuration.GetValue<bool?>("Database:SeedDemoData")
                    ?? app.Environment.IsDevelopment();
 await app.Services.InitializeDatabaseAsync(applyMigrations, seedDemoData);
 
+// Primero: todo lo demás (logs, esquema, IP del cliente) debe ver los valores del cliente real
+app.UseOrderFlowForwardedHeaders();
+
 app.UseMiddleware<OrderFlow.API.Middleware.ExceptionHandlingMiddleware>();
 
 // Configure the HTTP request pipeline.
@@ -90,17 +89,17 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
-
-    // Antes de la autenticación: el preflight (OPTIONS) no lleva token y se responde aquí
-    app.UseCors(FrontendCorsPolicy);
 }
 
-//app.UseHttpsRedirection();
+app.UseOrderFlowCors();
+
+// Sin UseHttpsRedirection: TLS termina en el proxy (CloudFront/ALB), que ya redirige a HTTPS
 
 app.UseAuthentication();   // antes de UseAuthorization, siempre
 
 app.UseAuthorization();
 
+app.MapOrderFlowHealthChecks();
 app.MapControllers();
 
 app.Run();

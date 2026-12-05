@@ -1,6 +1,7 @@
 ﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Infrastructure.Persistence;
 using OrderFlow.Infrastructure.Reporting;
@@ -34,7 +35,14 @@ public static class DependencyInjection
         services.Configure<ReportingSyncOptions>(configuration.GetSection(ReportingSyncOptions.Section));
         services.AddSingleton<ReportingSynchronizer>();
         services.AddHostedService<ReportingSyncWorker>();
-        
+
+        // Readiness: PostgreSQL es imprescindible (Unhealthy). Si SQL Server cae solo falla la
+        // analítica, así que el estado es Degraded (HTTP 200) y la API sigue recibiendo tráfico.
+        services.AddHealthChecks()
+            .AddDbContextCheck<AppDbContext>("postgresql", tags: [HealthTags.Ready])
+            .AddDbContextCheck<ReportingDbContext>("sqlserver",
+                failureStatus: HealthStatus.Degraded, tags: [HealthTags.Ready]);
+
         return services;
     }
 }
