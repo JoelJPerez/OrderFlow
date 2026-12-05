@@ -5,6 +5,7 @@ import LoadingScreen from '../components/LoadingScreen'
 import RouteErrorPage from '../components/RouteErrorPage'
 import StatusScreen from '../components/StatusScreen'
 import RequireAuth from '../features/auth/RequireAuth'
+import RequireCapability from '../features/auth/RequireCapability'
 
 // Las pantallas se cargan bajo demanda (code splitting por ruta)
 export const router = createBrowserRouter([
@@ -29,6 +30,24 @@ export const router = createBrowserRouter([
           {
             path: 'products',
             lazy: { Component: async () => (await import('../features/products/ProductsPage')).default },
+          },
+          {
+            path: 'orders',
+            lazy: { Component: async () => (await import('../features/orders/OrdersPage')).default },
+          },
+          {
+            path: 'orders/new',
+            element: <RequireCapability capability="manageOrders" />,
+            children: [
+              {
+                index: true,
+                lazy: { Component: async () => (await import('../features/orders/CreateOrderPage')).default },
+              },
+            ],
+          },
+          {
+            path: 'orders/:id',
+            lazy: { Component: async () => (await import('../features/orders/OrderDetailPage')).default },
           },
           {
             path: '*',

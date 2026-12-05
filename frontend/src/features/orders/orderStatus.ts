@@ -19,6 +19,25 @@ export const orderStatusColor: Record<OrderStatus, 'default' | 'info' | 'warning
   Cancelled: 'error',
 }
 
+export function isOrderStatus(value: string | null): value is OrderStatus {
+  return value !== null && (ORDER_STATUSES as readonly string[]).includes(value)
+}
+
+export type OrderAction = 'confirm' | 'ship' | 'deliver' | 'cancel'
+
+/**
+ * Botón de cada estado destino. Qué transiciones se ofrecen lo decide la API
+ * (allowedTransitions); la UI solo traduce cada destino a su endpoint y su texto.
+ */
+export const transitionActions: Partial<
+  Record<OrderStatus, { action: OrderAction; label: string; color: 'primary' | 'success' | 'error' }>
+> = {
+  Confirmed: { action: 'confirm', label: 'Confirmar pedido', color: 'primary' },
+  Shipped: { action: 'ship', label: 'Despachar', color: 'primary' },
+  Delivered: { action: 'deliver', label: 'Marcar como entregado', color: 'success' },
+  Cancelled: { action: 'cancel', label: 'Cancelar pedido', color: 'error' },
+}
+
 /** Mismos colores en hexadecimal, para los gráficos. */
 export const orderStatusChartColor: Record<OrderStatus, string> = {
   Draft: '#94a3b8',

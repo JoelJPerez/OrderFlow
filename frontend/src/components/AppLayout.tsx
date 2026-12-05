@@ -1,6 +1,7 @@
 import InventoryIcon from '@mui/icons-material/Inventory2Outlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
+import OrdersIcon from '@mui/icons-material/ReceiptLongOutlined'
 import DashboardIcon from '@mui/icons-material/SpaceDashboardOutlined'
 import AppBar from '@mui/material/AppBar'
 import Box from '@mui/material/Box'
@@ -36,6 +37,7 @@ interface NavItem {
 
 const navItems: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: <DashboardIcon /> },
+  { label: 'Pedidos', to: '/orders', icon: <OrdersIcon /> },
   { label: 'Productos', to: '/products', icon: <InventoryIcon /> },
 ]
 
