@@ -41,6 +41,6 @@ const baseQueryWithSession: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQu
 export const baseApi = createApi({
   reducerPath: 'api',
   baseQuery: baseQueryWithSession,
-  tagTypes: ['Me', 'Product', 'Order', 'User', 'Dashboard'],
+  tagTypes: ['Me', 'Product', 'Order', 'User', 'Dashboard', 'Analytics'],
   endpoints: () => ({}),
 })

@@ -1,3 +1,4 @@
+import AnalyticsIcon from '@mui/icons-material/InsightsOutlined'
 import InventoryIcon from '@mui/icons-material/Inventory2Outlined'
 import LogoutIcon from '@mui/icons-material/Logout'
 import MenuIcon from '@mui/icons-material/Menu'
@@ -40,6 +41,7 @@ const navItems: NavItem[] = [
   { label: 'Dashboard', to: '/', icon: <DashboardIcon /> },
   { label: 'Pedidos', to: '/orders', icon: <OrdersIcon /> },
   { label: 'Productos', to: '/products', icon: <InventoryIcon /> },
+  { label: 'Analítica', to: '/analytics', icon: <AnalyticsIcon /> },
   { label: 'Usuarios', to: '/users', icon: <UsersIcon />, capability: 'manageUsers' },
 ]
 

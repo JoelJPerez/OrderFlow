@@ -4,7 +4,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider'
 import { esES } from '@mui/x-date-pickers/locales'
 import type { Dayjs } from 'dayjs'
 import { useMemo } from 'react'
-import dayjs from '../../lib/dayjs'
+import dayjs from '../lib/dayjs'
 
 const localeText = esES.components.MuiLocalizationProvider.defaultProps.localeText
 const URL_FORMAT = 'YYYY-MM-DD'
@@ -16,7 +16,7 @@ interface Props {
 }
 
 /** Rango de fechas con dos DatePicker. Los valores viven en la URL como "YYYY-MM-DD". */
-export default function OrderDateFilters({ from, to, onChange }: Props) {
+export default function DateRangeFilter({ from, to, onChange }: Props) {
   // Memo: el picker no debe recibir un objeto nuevo en cada render mientras se escribe
   const fromValue = useMemo(() => (from ? dayjs(from) : null), [from])
   const toValue = useMemo(() => (to ? dayjs(to) : null), [to])

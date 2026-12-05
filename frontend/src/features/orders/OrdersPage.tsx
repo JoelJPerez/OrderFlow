@@ -13,13 +13,13 @@ import { Link, useNavigate } from 'react-router'
 import { toApiError } from '../../api/problemDetails'
 import { PAGE_SIZE_OPTIONS } from '../../api/types'
 import AppDataGrid from '../../components/AppDataGrid'
+import DateRangeFilter from '../../components/DateRangeFilter'
 import FormErrorAlert from '../../components/FormErrorAlert'
 import PageHeader from '../../components/PageHeader'
 import { formatDateTime, formatMoney } from '../../lib/format'
 import { useDebouncedCallback } from '../../lib/useDebouncedCallback'
 import { readPositiveInt, useUrlParams } from '../../lib/useUrlParams'
 import { useCan } from '../auth/useAuth'
-import OrderDateFilters from './OrderDateFilters'
 import OrderStatusChip from './OrderStatusChip'
 import { isOrderStatus, ORDER_STATUSES, orderStatusLabel } from './orderStatus'
 import { useGetOrdersQuery } from './ordersApi'
@@ -148,7 +148,7 @@ export default function OrdersPage() {
             </MenuItem>
           ))}
         </TextField>
-        <OrderDateFilters from={from} to={to} onChange={(changes) => setParams({ ...changes, page: null })} />
+        <DateRangeFilter from={from} to={to} onChange={(changes) => setParams({ ...changes, page: null })} />
         {hasFilters && (
           <Button
             onClick={() => {
