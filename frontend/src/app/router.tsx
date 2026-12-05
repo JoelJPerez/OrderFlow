@@ -2,7 +2,6 @@ import Button from '@mui/material/Button'
 import { createBrowserRouter, Link } from 'react-router'
 import AppLayout from '../components/AppLayout'
 import LoadingScreen from '../components/LoadingScreen'
-import PageHeader from '../components/PageHeader'
 import RouteErrorPage from '../components/RouteErrorPage'
 import StatusScreen from '../components/StatusScreen'
 import RequireAuth from '../features/auth/RequireAuth'
@@ -23,7 +22,10 @@ export const router = createBrowserRouter([
       {
         element: <AppLayout />,
         children: [
-          { index: true, element: <PageHeader title="Dashboard" /> },
+          {
+            index: true,
+            lazy: { Component: async () => (await import('../features/dashboard/DashboardPage')).default },
+          },
           {
             path: '*',
             element: (
