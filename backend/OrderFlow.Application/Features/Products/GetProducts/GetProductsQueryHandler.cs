@@ -32,18 +32,16 @@ public class GetProductsQueryHandler
                 EF.Functions.ILike(p.Sku, term));
         }
 
+        if (request.LowStockOnly)
+            query = query.Where(ProductProjections.IsLowStock);
+
         var totalCount = await query.CountAsync(cancellationToken);
 
         var items = await query
             .OrderBy(p => p.Name)
             .Skip((request.Page - 1) * request.PageSize)
             .Take(request.PageSize)
-            .Select(p => new ProductDto(
-                p.Id, p.Sku, p.Name, p.Description,
-                p.UnitPrice, p.IsActive,
-                p.Inventory!.QuantityOnHand,
-                p.Inventory.QuantityReserved,
-                p.Inventory.QuantityOnHand - p.Inventory.QuantityReserved))
+            .Select(ProductProjections.ToDto)
             .ToListAsync(cancellationToken);
 
         return new PagedResult<ProductDto>(items, totalCount, request.Page, request.PageSize);

@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using MediatR;
+﻿using MediatR;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application.Common.Exceptions;
 using OrderFlow.Application.Common.Interfaces;
@@ -26,12 +21,7 @@ public class GetProductByIdQueryHandler : IRequestHandler<GetProductByIdQuery, P
         var dto = await _db.Products
             .AsNoTracking()
             .Where(p => p.Id == request.Id)
-            .Select(p => new ProductDto(
-                p.Id, p.Sku, p.Name, p.Description,
-                p.UnitPrice, p.IsActive,
-                p.Inventory!.QuantityOnHand,
-                p.Inventory.QuantityReserved,
-                p.Inventory.QuantityOnHand - p.Inventory.QuantityReserved))
+            .Select(ProductProjections.ToDto)
             .FirstOrDefaultAsync(cancellationToken);
 
         return dto ?? throw new NotFoundException("Producto", request.Id);

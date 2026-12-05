@@ -30,11 +30,6 @@ public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, Pro
         inventory.AdjustStock(request.QuantityChange);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new ProductDto(
-            product.Id, product.Sku, product.Name, product.Description,
-            product.UnitPrice, product.IsActive,
-            inventory.QuantityOnHand,
-            inventory.QuantityReserved,
-            inventory.QuantityAvailable);
+        return ProductDto.FromEntity(product);
     }
 }

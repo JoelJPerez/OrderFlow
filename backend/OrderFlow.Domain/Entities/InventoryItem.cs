@@ -7,6 +7,7 @@ namespace OrderFlow.Domain.Entities;
 /// - QuantityOnHand: unidades físicas en bodega.
 /// - QuantityReserved: unidades comprometidas con pedidos que aún no se despachan.
 /// - QuantityAvailable: lo que todavía se le puede prometer a un pedido nuevo.
+/// - ReorderPoint: con lo disponible en este nivel o menos, el producto está en stock bajo.
 /// Invariante: 0 &lt;= QuantityReserved &lt;= QuantityOnHand.
 /// </summary>
 public class InventoryItem : BaseEntity, ITenantScoped
@@ -27,6 +28,22 @@ public class InventoryItem : BaseEntity, ITenantScoped
     public uint RowVersion { get; set; }
 
     public int QuantityAvailable => QuantityOnHand - QuantityReserved;
+
+    /// <summary>
+    /// Punto de reorden por producto: 5 taladros no equivalen a 5 cajas de cinta. Se compara
+    /// contra lo disponible y no contra lo físico, porque lo reservado ya está prometido.
+    /// </summary>
+    public int ReorderPoint { get; set; }
+
+    public bool IsLowStock => QuantityAvailable <= ReorderPoint;
+
+    public void SetReorderPoint(int reorderPoint)
+    {
+        if (reorderPoint < 0)
+            throw new DomainException("El punto de reorden no puede ser negativo.");
+
+        ReorderPoint = reorderPoint;
+    }
 
     public bool TryReserve(int quantity)
     {

@@ -22,6 +22,38 @@ Authorization: Bearer {{login.response.body.$.token}}
 GET {{baseUrl}}/api/products?search=acme&page=1&pageSize=20
 Authorization: Bearer {{login.response.body.$.token}}
 
+### Productos en stock bajo (disponible <= punto de reorden)
+GET {{baseUrl}}/api/products?lowStockOnly=true
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Crear un producto (solo Admin)
+# @name createProduct
+POST {{baseUrl}}/api/products
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "sku": "ACME-GOGGLES",
+  "name": "Gafas de seguridad",
+  "description": "Lente de policarbonato antiempañante",
+  "unitPrice": 6.50,
+  "initialStock": 200,
+  "reorderPoint": 50
+}
+
+### Editar un producto (solo Admin; el SKU no cambia)
+PUT {{baseUrl}}/api/products/{{createProduct.response.body.$.id}}
+Authorization: Bearer {{login.response.body.$.token}}
+Content-Type: application/json
+
+{
+  "name": "Gafas de seguridad",
+  "description": "Lente de policarbonato antiempañante",
+  "unitPrice": 6.90,
+  "isActive": true,
+  "reorderPoint": 60
+}
+
 ### Crear un pedido (reserva stock)
 # @name createOrder
 POST {{baseUrl}}/api/orders

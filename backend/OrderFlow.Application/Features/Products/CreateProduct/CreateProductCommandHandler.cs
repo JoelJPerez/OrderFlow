@@ -1,14 +1,9 @@
 ﻿using MediatR;
+using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application.Common.Exceptions;
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Application.Features.Products.Common;
 using OrderFlow.Domain.Entities;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using Microsoft.EntityFrameworkCore;
 
 namespace OrderFlow.Application.Features.Products.CreateProduct;
 
@@ -32,27 +27,25 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
         if (skuTaken)
             throw new ConflictException($"Ya existe un producto con SKU '{request.Sku}'.");
 
+        var inventory = new InventoryItem
+        {
+            QuantityOnHand = request.InitialStock,
+            QuantityReserved = 0
+        };
+        inventory.SetReorderPoint(request.ReorderPoint);
+
         var product = new Product
         {
             Sku = request.Sku,
             Name = request.Name,
             Description = request.Description,
             UnitPrice = request.UnitPrice,
-            Inventory = new InventoryItem
-            {
-                QuantityOnHand = request.InitialStock,
-                QuantityReserved = 0
-            }
+            Inventory = inventory
         };
 
         _db.Products.Add(product);
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new ProductDto(
-            product.Id, product.Sku, product.Name, product.Description,
-            product.UnitPrice, product.IsActive,
-            product.Inventory.QuantityOnHand,
-            product.Inventory.QuantityReserved,
-            product.Inventory.QuantityAvailable);
+        return ProductDto.FromEntity(product);
     }
 }

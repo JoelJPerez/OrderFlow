@@ -17,7 +17,8 @@ public static class DemoDataSeeder
     private sealed record UserSeed(string Email, string FullName, UserRole Role);
 
     private sealed record ProductSeed(
-        string Sku, string Name, decimal UnitPrice, int Stock, int MaxPerOrder, bool IsActive = true);
+        string Sku, string Name, decimal UnitPrice, int Stock, int MaxPerOrder,
+        int ReorderPoint, bool IsActive = true);
 
     private sealed record CustomerSeed(string Name, string Email);
 
@@ -38,15 +39,16 @@ public static class DemoDataSeeder
                 new("viewer@acme.com", "Ana Torres", UserRole.Viewer)
             ],
             [
-                new("ACME-BOLT-M8", "Perno hexagonal M8 x 40 mm (caja x100)", 18.50m, 400, 12),
-                new("ACME-NUT-M8", "Tuerca hexagonal M8 (caja x100)", 9.90m, 500, 12),
-                new("ACME-GLOVE-L", "Guantes de nitrilo talla L (caja x50)", 12.75m, 300, 10),
-                new("ACME-HELMET", "Casco de seguridad dieléctrico", 24.00m, 120, 6),
-                new("ACME-DRILL-18V", "Taladro inalámbrico 18 V", 129.00m, 40, 2),
-                new("ACME-TAPE-50", "Cinta de enmascarar 50 mm", 3.40m, 800, 20),
-                new("ACME-VEST-HV", "Chaleco reflectivo de alta visibilidad", 7.80m, 250, 10),
-                new("ACME-LADDER-6", "Escalera de aluminio de 6 pasos", 89.90m, 25, 2),
-                new("ACME-SAW-OLD", "Sierra circular 7¼\" (descontinuada)", 149.00m, 0, 0, IsActive: false)
+                // Puntos de reorden pensados para que el demo muestre stock bajo en un par de SKU
+                new("ACME-BOLT-M8", "Perno hexagonal M8 x 40 mm (caja x100)", 18.50m, 400, 12, ReorderPoint: 100),
+                new("ACME-NUT-M8", "Tuerca hexagonal M8 (caja x100)", 9.90m, 500, 12, ReorderPoint: 120),
+                new("ACME-GLOVE-L", "Guantes de nitrilo talla L (caja x50)", 12.75m, 300, 10, ReorderPoint: 80),
+                new("ACME-HELMET", "Casco de seguridad dieléctrico", 24.00m, 120, 6, ReorderPoint: 40),
+                new("ACME-DRILL-18V", "Taladro inalámbrico 18 V", 129.00m, 40, 2, ReorderPoint: 30),
+                new("ACME-TAPE-50", "Cinta de enmascarar 50 mm", 3.40m, 800, 20, ReorderPoint: 200),
+                new("ACME-VEST-HV", "Chaleco reflectivo de alta visibilidad", 7.80m, 250, 10, ReorderPoint: 60),
+                new("ACME-LADDER-6", "Escalera de aluminio de 6 pasos", 89.90m, 25, 2, ReorderPoint: 20),
+                new("ACME-SAW-OLD", "Sierra circular 7¼\" (descontinuada)", 149.00m, 0, 0, ReorderPoint: 0, IsActive: false)
             ],
             [
                 new("Constructora Horizonte", "compras@constructorahorizonte.example"),
@@ -63,12 +65,12 @@ public static class DemoDataSeeder
                 new("operator@globex.com", "Sofía Herrera", UserRole.Operator)
             ],
             [
-                new("GLX-MON-27", "Monitor 27\" QHD", 279.00m, 60, 3),
-                new("GLX-KB-MECH", "Teclado mecánico", 69.00m, 150, 5),
-                new("GLX-MOUSE-WL", "Mouse inalámbrico", 19.90m, 300, 8),
-                new("GLX-DOCK-USBC", "Dock USB-C 8 en 1", 89.00m, 80, 4),
-                new("GLX-CHAIR-ERG", "Silla ergonómica", 219.00m, 35, 2),
-                new("GLX-HEADSET", "Diadema con cancelación de ruido", 99.00m, 70, 4)
+                new("GLX-MON-27", "Monitor 27\" QHD", 279.00m, 60, 3, ReorderPoint: 15),
+                new("GLX-KB-MECH", "Teclado mecánico", 69.00m, 150, 5, ReorderPoint: 30),
+                new("GLX-MOUSE-WL", "Mouse inalámbrico", 19.90m, 300, 8, ReorderPoint: 60),
+                new("GLX-DOCK-USBC", "Dock USB-C 8 en 1", 89.00m, 80, 4, ReorderPoint: 20),
+                new("GLX-CHAIR-ERG", "Silla ergonómica", 219.00m, 35, 2, ReorderPoint: 30),
+                new("GLX-HEADSET", "Diadema con cancelación de ruido", 99.00m, 70, 4, ReorderPoint: 20)
             ],
             [
                 new("Estudio Contable Andes", "admin@contableandes.example"),
@@ -138,6 +140,7 @@ public static class DemoDataSeeder
                 {
                     TenantId = tenant.Id,
                     QuantityOnHand = p.Stock,
+                    ReorderPoint = p.ReorderPoint,
                     CreatedAt = since
                 }
             }))

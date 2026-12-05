@@ -1,9 +1,4 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
-using MediatR;
+﻿using MediatR;
 using Microsoft.EntityFrameworkCore;
 using OrderFlow.Application.Common.Exceptions;
 using OrderFlow.Application.Common.Interfaces;
@@ -33,13 +28,12 @@ public class UpdateProductCommandHandler : IRequestHandler<UpdateProductCommand,
         product.UnitPrice = request.UnitPrice;
         product.IsActive = request.IsActive;
 
+        // Si el punto de reorden cambia, también se actualiza el inventario: su token xmin
+        // detecta si otra petición lo modificó en paralelo (409).
+        product.Inventory!.SetReorderPoint(request.ReorderPoint);
+
         await _db.SaveChangesAsync(cancellationToken);
 
-        return new ProductDto(
-            product.Id, product.Sku, product.Name, product.Description,
-            product.UnitPrice, product.IsActive,
-            product.Inventory!.QuantityOnHand,
-            product.Inventory.QuantityReserved,
-            product.Inventory.QuantityAvailable);
+        return ProductDto.FromEntity(product);
     }
 }

@@ -29,11 +29,12 @@ public class ProductsController : ControllerBase
     public async Task<ActionResult<PagedResult<ProductDto>>> GetProducts(
         [FromQuery] string? search,
         [FromQuery] bool includeInactive = false,
+        [FromQuery] bool lowStockOnly = false,
         [FromQuery] int page = 1,
         [FromQuery] int pageSize = 20,
         CancellationToken ct = default)
         => Ok(await _sender.Send(
-            new GetProductsQuery(search, includeInactive, page, pageSize), ct));
+            new GetProductsQuery(search, includeInactive, lowStockOnly, page, pageSize), ct));
 
     [HttpGet("{id:guid}")]
     public async Task<ActionResult<ProductDto>> GetProductById(Guid id, CancellationToken ct)
@@ -54,7 +55,7 @@ public class ProductsController : ControllerBase
         Guid id, UpdateProductRequest request, CancellationToken ct)
         => Ok(await _sender.Send(
             new UpdateProductCommand(id, request.Name, request.Description,
-                request.UnitPrice, request.IsActive), ct));
+                request.UnitPrice, request.IsActive, request.ReorderPoint), ct));
 
     [HttpDelete("{id:guid}")]
     [Authorize(Policy = Policies.ManageCatalog)]
@@ -73,6 +74,6 @@ public class ProductsController : ControllerBase
 }
 
 public record UpdateProductRequest(
-    string Name, string? Description, decimal UnitPrice, bool IsActive);
+    string Name, string? Description, decimal UnitPrice, bool IsActive, int ReorderPoint);
 
 public record StockAdjustmentRequest(int QuantityChange);
