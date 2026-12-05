@@ -1,5 +1,9 @@
 # OrderFlow
 
+![OrderFlow demo: dashboard, creating and shipping an order, stock after the shipment, analytics and a second tenant that sees only its own data](docs/media/demo.gif)
+
+▶ **[Watch the full demo (MP4, 1:41)](docs/media/demo.mp4)**: sign in, search products and adjust stock, create an order with two lines, confirm and ship it, then see the stock change and the analytics, and sign in to another tenant that sees only its own data.
+
 [![CI](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml)
 
 Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architecture and CQRS, and a React 19 single-page app. Companies (tenants) manage their catalog, inventory, orders and users, and their data stays isolated from other companies by construction.
@@ -193,6 +197,19 @@ dotnet test backend/OrderFlow.slnx
 
 The integration tests start their own PostgreSQL and SQL Server containers, so Docker must be running. They never touch the development databases. The sync timer is off in tests: each test runs the sync explicitly and checks the result.
 
+### Demo video
+
+`tools/demo-video` records the demo against the Docker stack with Playwright, at 1440x900 with a visible cursor. ffmpeg (from the local install, or from Docker if there is none) converts it into the MP4 and the GIF in `docs/media/`. The script saves a timestamp for each scene, and the GIF is cut from those timestamps.
+
+```bash
+docker compose down -v && docker compose up -d --build --wait   # fresh demo data
+cd tools/demo-video
+npm install
+npm run setup     # downloads Chromium for Playwright, once
+npm run record    # about 100 s
+npm run media     # docs/media/demo.mp4 and docs/media/demo.gif
+```
+
 ### Demo users
 
 All demo users have the password `Password123!`.
@@ -247,6 +264,7 @@ frontend/
   src/components/            layout and shared UI (DataGrid wrapper, form fields, dialogs)
   nginx/                     nginx config for the production image (SPA fallback, /api proxy)
 infra/terraform/             AWS infrastructure (see its README)
+tools/demo-video/            Playwright recording of the demo and ffmpeg conversion to docs/media/
 .github/workflows/           ci.yml (every push and PR), deploy.yml (manual)
 docker-compose.yml           production-style stack built from the images
 docker-compose.dev.yml       local PostgreSQL and SQL Server for development
