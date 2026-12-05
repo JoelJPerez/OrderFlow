@@ -2,7 +2,7 @@
 
 Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architecture and CQRS, and a React 19 single-page app. Companies (tenants) manage their catalog, inventory, orders and users, and their data stays isolated from other companies by construction.
 
-> **Status:** Sprint 2 is complete: React frontend, dashboard read model, reorder points and automated tests. Next: a SQL Server reporting module and AWS deployment. See the [roadmap](#roadmap).
+> **Status:** Sprint 3 is complete: an inventory ledger, a SQL Server reporting warehouse fed by an incremental sync, analytics endpoints and an analytics page. Next: Docker images and AWS deployment. See the [roadmap](#roadmap).
 
 ## Highlights
 
@@ -20,6 +20,28 @@ Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architect
 - **Role-based authorization.** Capability policies (`ManageCatalog`, `ManageInventory`, `ManageOrders`, `ManageUsers`) are mapped to the Admin, Operator and Viewer roles.
 - **Consistent errors.** Every error is an RFC 7807 problem details response: 400 validation, 401/403 auth, 404 not found, 409 conflict, 422 business rule. Validation messages are always in Spanish, whatever the server culture.
 - **Soft delete with filtered unique indexes.** A deleted product never blocks reusing its SKU, and a deleted user never blocks reusing their email.
+- **Inventory ledger.** Every physical stock change (opening stock, adjustment, shipment) is recorded by the domain method that makes it, as an `InventoryMovement`. The sum of the movements always equals `QuantityOnHand`: the balance is there for fast reads and concurrency, the ledger for history. Reservations are not physical, so they are not recorded.
+
+### Reporting (Sprint 3)
+
+- **A separate analytics store on SQL Server.** Heavy reports never compete with order processing on PostgreSQL. The `rpt` schema is a small star: `DimDate` (2000–2099), `DimProduct` (SCD type 1), `FactOrder` (an accumulating snapshot with one row per order), `FactOrderLine` and `FactInventoryMovement`.
+- **Derived metrics live in the schema.** Date keys and the hours spent in each fulfillment stage are persisted computed columns, so the sync copies source data as it is.
+- **Incremental, idempotent sync.** A `BackgroundService` in the API runs every 30 seconds:
+  - It reads three streams (products, orders with their lines, ledger movements) by a `ChangedAt` watermark that `SaveChanges` stamps on every insert and update.
+  - It pages with a `(ChangedAt, Id)` keyset compared as a row value in PostgreSQL.
+  - It re-reads a 5-minute lookback window to catch transactions that committed late.
+  - Each page is sent as one JSON parameter to a `MERGE ... USING OPENJSON`. The merge only updates rows whose source stamp changed and saves the watermark in the same transaction, so running it twice applies nothing.
+  - An `sp_getapplock` session lock keeps exactly one writer when several API instances run.
+- **Two layers of tenant isolation.** `ReportingDbContext` has the same reflection-based global query filter as `AppDbContext`. Underneath it, SQL Server row-level security filters every tenant table by `SESSION_CONTEXT('TenantId')`. A connection interceptor sets that value read-only from the request's tenant, so hand-written SQL is covered too, and a session without a tenant sees no rows.
+- **Exact average stock without daily snapshots.** Take the balance before the range, add each movement weighted by the days it stayed in the warehouse, and divide by the days. It takes one aggregate query per product. Turnover and days of cover come from that average.
+
+| Report | Endpoint |
+| --- | --- |
+| Sales by day, ISO week or month, with the previous period | `GET /api/analytics/sales` |
+| Top products by revenue or units | `GET /api/analytics/top-products` |
+| Fulfillment: average hours per stage, P50/P90 lead time, distribution | `GET /api/analytics/fulfillment` |
+| Inventory turnover and days of cover | `GET /api/analytics/inventory-turnover` |
+| Data freshness (last completed sync) | `GET /api/analytics/status` |
 
 ### Frontend
 
@@ -33,12 +55,20 @@ Multi-tenant B2B order management SaaS: a .NET 10 API built with Clean Architect
   - Validation errors (400) land on their form fields; keys such as `Lines[0].Quantity` map to `lines.0.quantity`.
   - Conflicts (409) and business rules (422) show the server's own message.
 - **Shareable views.** Filters and paging live in the URL: status, text, date range, page and page size.
+- **Analytics page.**
+  - Range shortcuts and a granularity that adapts to the range.
+  - KPIs compared with the previous period.
+  - MUI X charts for sales, top products, fulfillment stages and turnover.
+  - Each card loads and fails on its own.
+  - A freshness chip polls the sync status, because the reports are eventually consistent.
 
 ### Tests
 
-- **86 domain tests:** the full transition table, line rules, reservations and inventory invariants. A random sequence of 5,000 operations runs with a fixed seed.
-- **21 integration tests:** the real API (`WebApplicationFactory<Program>`) on a throwaway PostgreSQL started by Testcontainers, with the real migrations. They cover:
-  - tenant isolation, including the dashboard view;
+- **92 domain tests:** the full transition table, line rules, reservations, the ledger and inventory invariants. A random sequence of 5,000 operations runs with a fixed seed and checks that the ledger always matches the stock.
+- **39 integration tests:** the real API (`WebApplicationFactory<Program>`) on a throwaway PostgreSQL and SQL Server started in parallel by Testcontainers, with the real migrations. They cover:
+  - tenant isolation, including the dashboard view, every report and row-level security on hand-written SQL;
+  - the sync: first copy, idempotent re-runs, later changes, a late commit inside the lookback, soft deletes and concurrent runs;
+  - every report against hand-computed numbers (fixed dates are set in PostgreSQL), and sales matching the dashboard;
   - no oversell with 20 concurrent orders;
   - gapless numbering when concurrent orders fail;
   - roles;
@@ -54,7 +84,10 @@ flowchart LR
     API --> INF["OrderFlow.Infrastructure<br/>EF Core · JWT · tenant provider · seeding"]
     INF --> APP
     APP --> DOM["OrderFlow.Domain<br/>entities · business rules"]
-    INF --> PG[("PostgreSQL 16")]
+    INF --> PG[("PostgreSQL 16<br/>operational")]
+    INF -->|"read · RLS by tenant"| MS[("SQL Server 2022<br/>rpt star schema")]
+    SYNC["ReportingSyncWorker<br/>every 30 s · MERGE · applock"] -->|"ChangedAt watermark"| PG
+    SYNC --> MS
 ```
 
 A request flows through these steps:
@@ -63,6 +96,7 @@ A request flows through these steps:
 HTTP → exception middleware → CORS (Development) → JWT authentication → authorization policy → controller
      → MediatR → ValidationBehavior → TransactionBehavior (opt-in) → handler
      → AppDbContext (tenant + soft-delete query filters) → PostgreSQL
+     → ReportingDbContext (tenant query filter + SESSION_CONTEXT for row-level security) → SQL Server
 ```
 
 Order lifecycle:
@@ -81,10 +115,10 @@ stateDiagram-v2
 
 ## Tech stack
 
-- **Backend:** .NET 10 (LTS), ASP.NET Core, MediatR 12, FluentValidation 11, EF Core 10 with Npgsql, PostgreSQL 16, JWT bearer authentication, BCrypt, Swagger/OpenAPI.
+- **Backend:** .NET 10 (LTS), ASP.NET Core, MediatR 12, FluentValidation 11, EF Core 10 with Npgsql and SQL Server providers, PostgreSQL 16, SQL Server 2022, JWT bearer authentication, BCrypt, Swagger/OpenAPI.
 - **Frontend:** React 19, TypeScript 7, Vite 8, Redux Toolkit with RTK Query, React Router 8, MUI 9, MUI X (DataGrid, Charts, Date Pickers), react-hook-form, zod 4 and oxlint.
-- **Tests:** xUnit, `Microsoft.AspNetCore.Mvc.Testing` and Testcontainers for PostgreSQL.
-- **Tooling:** Docker Compose for local PostgreSQL.
+- **Tests:** xUnit, `Microsoft.AspNetCore.Mvc.Testing` and Testcontainers for PostgreSQL and SQL Server.
+- **Tooling:** Docker Compose for local PostgreSQL and SQL Server.
 
 ## Getting started
 
@@ -96,8 +130,8 @@ You need the .NET 10 SDK, Node.js 22.22 or newer (tested with Node 26 LTS) and D
 git clone https://github.com/JoelJPerez/OrderFlow.git
 cd OrderFlow
 
-# PostgreSQL 16 on localhost:5434
-docker compose -f docker-compose.dev.yml up -d
+# PostgreSQL 16 on localhost:5434 and SQL Server 2022 on localhost:1435
+docker compose -f docker-compose.dev.yml up -d --wait
 
 # Local settings (on Windows use `copy` instead of `cp`)
 cp backend/OrderFlow.API/appsettings.Development.json.example backend/OrderFlow.API/appsettings.Development.json
@@ -105,9 +139,9 @@ cp backend/OrderFlow.API/appsettings.Development.json.example backend/OrderFlow.
 dotnet run --project backend/OrderFlow.API --launch-profile http
 ```
 
-Open Swagger at <http://localhost:5188/swagger>. In Development the API applies pending migrations and loads demo data on startup, so there is no manual database step. To start over with fresh demo data, run `docker compose -f docker-compose.dev.yml down -v` and start the API again.
+Open Swagger at <http://localhost:5188/swagger>. In Development the API applies pending migrations to both databases and loads demo data on startup, so there is no manual database step. The sync fills the reporting database within seconds of startup. To start over with fresh demo data, run `docker compose -f docker-compose.dev.yml down -v` and start the API again.
 
-The compose file publishes PostgreSQL on port **5434** so it doesn't clash with a native PostgreSQL install on 5432/5433.
+The compose file publishes PostgreSQL on port **5434** and SQL Server on port **1435**, so they don't clash with native installs on the default ports. SQL Server needs about 2 GB of memory for Docker. The sync is configured under `Reporting:Sync` (interval, lookback, batch size, `Enabled`).
 
 `backend/OrderFlow.API/OrderFlow.API.http` has ready-to-run requests for Visual Studio, VS Code or Rider.
 
@@ -135,7 +169,7 @@ Open <http://localhost:5173> and pick one of the demo accounts on the login page
 dotnet test backend/OrderFlow.slnx
 ```
 
-The integration tests start their own PostgreSQL container, so Docker must be running. They never touch the development database.
+The integration tests start their own PostgreSQL and SQL Server containers, so Docker must be running. They never touch the development databases. The sync timer is off in tests: each test runs the sync explicitly and checks the result.
 
 ### Demo users
 
@@ -149,7 +183,7 @@ All demo users have the password `Password123!`.
 | `admin@globex.com` | Globex Inc | Admin |
 | `operator@globex.com` | Globex Inc | Operator |
 
-The seed adds 15 products with reorder points and about 50 orders from the last 60 days, in every status. A few products start below their reorder point. The orders are built with the domain methods, so the seeded inventory is consistent with reservations and shipments.
+The seed adds 15 products with reorder points and about 50 orders from the last 60 days, in every status. A few products start below their reorder point. The orders are built with the domain methods, so the seeded inventory is consistent with reservations and shipments. The ledger opens each product's stock 90 days ago and records every shipment on its real date, so the analytics page has history to show.
 
 ## API overview
 
@@ -166,6 +200,9 @@ The seed adds 15 products with reorder points and about 50 orders from the last 
 | `POST` | `/api/orders` | Admin, Operator |
 | `POST` | `/api/orders/{id}/confirm` · `ship` · `deliver` · `cancel` | Admin, Operator |
 | `GET` `POST` | `/api/users` | Admin |
+| `GET` | `/api/analytics/sales` · `top-products` · `fulfillment` · `inventory-turnover` (`from`, `to`, `granularity`, `limit`, `sortBy`), `/api/analytics/status` | any authenticated user |
+
+The analytics dates are inclusive UTC days. Without them the reports cover the last 90 days, and a range can span at most two years.
 
 ## Project structure
 
@@ -175,21 +212,28 @@ backend/
   OrderFlow.Application/     Features/<Feature>/<UseCase>/ (command or query, validator, handler),
                              read models, pipeline behaviors, interfaces implemented by Infrastructure
   OrderFlow.Infrastructure/  AppDbContext, migrations (including the dashboard view), JWT, tenant provider, demo seeder
+    Reporting/               ReportingDbContext, RLS interceptor, SQL Server migrations, Sync/ (synchronizer and worker)
   OrderFlow.API/             thin controllers, authorization policies, exception middleware
   tests/
     OrderFlow.Domain.Tests/        state machine and inventory invariants
-    OrderFlow.IntegrationTests/    API + Testcontainers PostgreSQL
+    OrderFlow.IntegrationTests/    API + Testcontainers PostgreSQL and SQL Server
 frontend/
   src/app/                   store, router (lazy routes and guards), theme
   src/api/                   RTK Query base API, ProblemDetails normalization
-  src/features/<feature>/    endpoints, pages, dialogs and schemas per feature: auth, dashboard, products, orders, users
+  src/features/<feature>/    endpoints, pages, dialogs and schemas per feature: auth, dashboard, analytics, products, orders, users
   src/components/            layout and shared UI (DataGrid wrapper, form fields, dialogs)
-docker-compose.dev.yml       local PostgreSQL
+docker-compose.dev.yml       local PostgreSQL and SQL Server
 ```
 
 ## Design decisions
 
-- **Application-level isolation instead of PostgreSQL row-level security.** Query filters are easier to debug and to test. RLS remains a possible second layer of defense.
+- **Application-level isolation on PostgreSQL, plus row-level security on the reporting database.** Query filters are easy to debug and to test, and they protect every handler. The analytics store is where hand-written SQL and BI tools show up, so it gets RLS as a second layer. With a single login, RLS protects against query mistakes, not against someone who can run arbitrary SQL. The hardening step is a read-only login for the API.
+- **A watermark sync instead of CDC or an outbox.** Change data capture (Debezium) needs extra infrastructure and logical replication. A transactional outbox touches every command. A `ChangedAt` column stamped in one place, read with a lookback window and loaded with an idempotent `MERGE`, is enough for minute-level freshness. Its blind spot is a transaction that commits more than the lookback after its stamp. For larger volumes, the next step is `SqlBulkCopy` into staging tables.
+- **The order aggregate is the unit of sync.** An order travels with its lines, which only change together with the order. Lines that disappear from an order are deleted from the warehouse.
+- **The sync lives inside the API for now.** The engine does not depend on its host. It can move to a worker service or a scheduled task without changes, and the applock already makes several API instances safe.
+- **A ledger instead of daily stock snapshots.** The balance stays on the inventory row for fast reads and `xmin` concurrency. The ledger gives exact history: average stock comes from the movements, so there is no snapshot job and no gaps in the data. Existing stock was backfilled as an opening movement.
+- **Reports aggregate by day in SQL and roll up in memory.** Facts are summed per day in SQL Server. The days of the range come from `DimDate` with their week and month. Every period appears in the series, including empty ones, and the `GROUP BY` never depends on a parameter. Percentiles are computed in C# from one light row per delivered order.
+- **"Sale" is a domain rule.** `Order.SaleStatuses` (Confirmed, Shipped, Delivered) is shared by the dashboard and the analytics, so their numbers agree.
 - **`IAppDbContext` exposes `DbSet`s instead of a repository layer.** EF Core already implements the unit of work and repository patterns, so a generic repository would only add indirection.
 - **A plain view as the dashboard read model.** It is always consistent with the orders and needs no synchronization. If volume grows, the same contract can be backed by a materialized view or by projection tables, without touching the handler.
 - **Gapless numbering serializes order creation within a tenant.** That's fine for B2B volumes. A high-volume tenant could switch to a PostgreSQL sequence and accept gaps.
@@ -207,5 +251,9 @@ docker-compose.dev.yml       local PostgreSQL
   - dashboard read model and reorder points;
   - .NET 10 upgrade;
   - domain and integration tests with Testcontainers.
-- [ ] **Sprint 3:** reporting module on SQL Server fed from the operational data, plus an analytics dashboard
+- [x] **Sprint 3:**
+  - inventory ledger;
+  - SQL Server reporting warehouse with row-level security;
+  - incremental, idempotent sync;
+  - analytics endpoints and an analytics page with MUI X Charts.
 - [ ] **Sprint 4:** Docker images, AWS deployment (ECR, ECS Fargate, RDS, S3 + CloudFront), infrastructure as code and GitHub Actions CI/CD
