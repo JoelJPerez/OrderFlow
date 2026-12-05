@@ -1,0 +1,17 @@
+{
+  "name": "orderflow-demo-video",
+  "private": true,
+  "type": "module",
+  "description": "Records the README demo video against the Docker Compose stack",
+  "engines": {
+    "node": ">=22.22.0"
+  },
+  "scripts": {
+    "setup": "playwright install chromium",
+    "record": "node record.mjs",
+    "media": "node make-media.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.2"
+  }
+}
