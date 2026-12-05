@@ -77,6 +77,8 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
             ["Database:SeedDemoData"] = "false",
             // Sin timer: los tests sincronizan a mano y comprueban cada corrida
             ["Reporting:Sync:Enabled"] = "false",
+            // CORS por configuración en cualquier entorno: un solo origen permitido
+            ["Cors:AllowedOrigins:0"] = HostingTests.AllowedOrigin,
             ["Logging:LogLevel:Default"] = "Warning",
             // En una base nueva EF registra como error la consulta inicial al historial de migraciones
             ["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "None"
