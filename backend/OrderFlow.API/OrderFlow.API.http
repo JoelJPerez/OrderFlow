@@ -138,3 +138,23 @@ Content-Type: application/json
   "adminFullName": "Admin Initech",
   "password": "Password123!"
 }
+
+### Analítica: ventas por mes de los últimos 90 días (lee de SQL Server)
+GET {{baseUrl}}/api/analytics/sales?granularity=month
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Analítica: top 5 productos por unidades en un rango
+GET {{baseUrl}}/api/analytics/top-products?from=2026-10-01&to=2026-12-31&limit=5&sortBy=units
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Analítica: tiempos de fulfillment por semana
+GET {{baseUrl}}/api/analytics/fulfillment?granularity=week
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Analítica: rotación de inventario desde el kardex
+GET {{baseUrl}}/api/analytics/inventory-turnover
+Authorization: Bearer {{login.response.body.$.token}}
+
+### Analítica: frescura del almacén (última corrida del sync)
+GET {{baseUrl}}/api/analytics/status
+Authorization: Bearer {{login.response.body.$.token}}
