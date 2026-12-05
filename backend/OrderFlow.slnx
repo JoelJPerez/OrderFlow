@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/tests/">
     <Project Path="tests/OrderFlow.Domain.Tests/OrderFlow.Domain.Tests.csproj" />
+    <Project Path="tests/OrderFlow.IntegrationTests/OrderFlow.IntegrationTests.csproj" />
   </Folder>
   <Project Path="OrderFlow.API/OrderFlow.API.csproj" Id="fc666be4-d188-4212-aab8-1c241f068626" />
   <Project Path="OrderFlow.Application/OrderFlow.Application.csproj" Id="de05a839-2c50-46ca-8046-e25e47db1c10" />
