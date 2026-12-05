@@ -1,6 +1,6 @@
 # OrderFlow
 
-Multi-tenant B2B order management API built with .NET 8, Clean Architecture and CQRS. Companies (tenants) manage their catalog, inventory, orders and users, and their data stays isolated from other companies by construction.
+Multi-tenant B2B order management API built with .NET 10, Clean Architecture and CQRS. Companies (tenants) manage their catalog, inventory, orders and users, and their data stays isolated from other companies by construction.
 
 > **Status:** Sprint 1 (backend core) is complete. Next: React + Redux Toolkit frontend, a SQL Server reporting module and AWS deployment. See the [roadmap](#roadmap).
 
@@ -52,11 +52,11 @@ stateDiagram-v2
 
 ## Tech stack
 
-.NET 8 · ASP.NET Core · MediatR 12 · FluentValidation 11 · EF Core 8 with Npgsql · PostgreSQL 16 · JWT bearer authentication · BCrypt · Swagger / OpenAPI · Docker Compose
+.NET 10 (LTS) · ASP.NET Core · MediatR 12 · FluentValidation 11 · EF Core 10 with Npgsql · PostgreSQL 16 · JWT bearer authentication · BCrypt · Swagger / OpenAPI · Docker Compose
 
 ## Getting started
 
-You need the .NET 8 SDK (or newer) and Docker.
+You need the .NET 10 SDK and Docker.
 
 ```bash
 git clone https://github.com/JoelJPerez/OrderFlow.git
