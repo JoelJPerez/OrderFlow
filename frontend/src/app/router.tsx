@@ -1,0 +1,45 @@
+import Button from '@mui/material/Button'
+import { createBrowserRouter, Link } from 'react-router'
+import AppLayout from '../components/AppLayout'
+import LoadingScreen from '../components/LoadingScreen'
+import PageHeader from '../components/PageHeader'
+import RouteErrorPage from '../components/RouteErrorPage'
+import StatusScreen from '../components/StatusScreen'
+import RequireAuth from '../features/auth/RequireAuth'
+
+// Las pantallas se cargan bajo demanda (code splitting por ruta)
+export const router = createBrowserRouter([
+  {
+    path: '/login',
+    lazy: { Component: async () => (await import('../features/auth/LoginPage')).default },
+    hydrateFallbackElement: <LoadingScreen fullScreen />,
+  },
+  {
+    path: '/',
+    element: <RequireAuth />,
+    errorElement: <RouteErrorPage />,
+    hydrateFallbackElement: <LoadingScreen fullScreen />,
+    children: [
+      {
+        element: <AppLayout />,
+        children: [
+          { index: true, element: <PageHeader title="Dashboard" /> },
+          {
+            path: '*',
+            element: (
+              <StatusScreen
+                title="Página no encontrada"
+                message="La dirección no corresponde a ninguna pantalla de OrderFlow."
+                action={
+                  <Button component={Link} to="/" variant="contained">
+                    Ir al inicio
+                  </Button>
+                }
+              />
+            ),
+          },
+        ],
+      },
+    ],
+  },
+])

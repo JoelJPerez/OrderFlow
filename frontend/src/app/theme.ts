@@ -1,9 +1,8 @@
-import { esES as coreEsES } from '@mui/material/locale'
+import { esES } from '@mui/material/locale'
 import { createTheme } from '@mui/material/styles'
-import { esES as dataGridEsES } from '@mui/x-data-grid/locales'
-import { esES as datePickersEsES } from '@mui/x-date-pickers/locales'
 
-// Los locales de MUI, DataGrid y DatePickers van en el tema: toda la UI queda en español
+// Textos de MUI en español. DataGrid y DatePickers reciben su locale en sus propios
+// componentes, así esas librerías solo se descargan en las pantallas que las usan.
 export const theme = createTheme(
   {
     palette: {
@@ -27,7 +26,5 @@ export const theme = createTheme(
       MuiTextField: { defaultProps: { fullWidth: true } },
     },
   },
-  coreEsES,
-  dataGridEsES,
-  datePickersEsES,
+  esES,
 )
