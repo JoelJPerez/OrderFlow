@@ -2,7 +2,7 @@
 
 ![OrderFlow demo: dashboard, creating and shipping an order, stock after the shipment, analytics and a second tenant that sees only its own data](docs/media/demo.gif)
 
-▶ **[Watch the full demo (MP4, 1:41)](docs/media/demo.mp4)**: sign in, search products and adjust stock, create an order with two lines, confirm and ship it, then see the stock change and the analytics, and sign in to another tenant that sees only its own data.
+▶ **[Watch the full demo (MP4, 1:41)](https://github.com/user-attachments/assets/d1f94197-03b0-40e8-89f2-4f6f5b2d9e65)**: sign in, search products and adjust stock, create an order with two lines, confirm and ship it, then see the stock change and the analytics, and sign in to another tenant that sees only its own data.
 
 [![CI](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml/badge.svg)](https://github.com/JoelJPerez/OrderFlow/actions/workflows/ci.yml)
 
