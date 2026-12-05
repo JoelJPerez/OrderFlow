@@ -1,0 +1,98 @@
+# Stack completo estilo producción con las imágenes construidas: SPA (nginx), API, migraciones,
+# PostgreSQL y SQL Server. Solo se publica el frontend; la API y las bases quedan en la red interna.
+#
+#   cp .env.example .env            # en Windows: copy .env.example .env
+#   docker compose up -d --build --wait
+#   http://localhost:8080
+#
+# Para desarrollo (API con dotnet run y Vite) se usa docker-compose.dev.yml, que solo levanta las bases.
+
+name: orderflow-stack
+
+x-api-image: &api-image
+  image: orderflow-api:local
+  build:
+    context: ./backend
+    dockerfile: OrderFlow.API/Dockerfile
+  # Igual que en ECS (readonlyRootFilesystem): la API no escribe en disco
+  read_only: true
+
+x-api-environment: &api-environment
+  ASPNETCORE_ENVIRONMENT: Production
+  ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=orderflow;Username=orderflow;Password=${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}"
+  ConnectionStrings__Reporting: "Server=sqlserver,1433;Database=orderflow_reporting;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Define MSSQL_SA_PASSWORD en .env};TrustServerCertificate=True;Application Name=OrderFlow.API"
+  Jwt__Secret: "${JWT_SECRET:?Define JWT_SECRET en .env (32 caracteres o más)}"
+  Jwt__Issuer: OrderFlow.API
+  Jwt__Audience: OrderFlow.Client
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: orderflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Define POSTGRES_PASSWORD en .env}
+      POSTGRES_DB: orderflow
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orderflow -d orderflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04
+    environment:
+      ACCEPT_EULA: "Y"
+      MSSQL_PID: Developer
+      MSSQL_SA_PASSWORD: ${MSSQL_SA_PASSWORD:?Define MSSQL_SA_PASSWORD en .env}
+      MSSQL_MEMORY_LIMIT_MB: "2048"
+    volumes:
+      - mssqldata:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -C -Q \"SELECT 1\" -b -o /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+
+  # Paso de despliegue: aplica las migraciones de las dos bases y termina. La API no arranca
+  # hasta que termina bien. "--seed" carga los datos demo solo si la base está vacía.
+  migrator:
+    <<: *api-image
+    command: ["migrate", "--seed"]
+    environment:
+      <<: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      sqlserver:
+        condition: service_healthy
+    restart: "no"
+
+  # La imagen es chiseled (sin shell ni curl): su salud se comprueba desde nginx con /health/ready
+  api:
+    <<: *api-image
+    environment:
+      <<: *api-environment
+      ForwardedHeaders__Enabled: "true"
+    depends_on:
+      migrator:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  web:
+    image: orderflow-web:local
+    build:
+      context: ./frontend
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  mssqldata:
