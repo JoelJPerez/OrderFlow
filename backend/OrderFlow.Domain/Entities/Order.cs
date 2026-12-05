@@ -41,6 +41,13 @@ public class Order : BaseEntity, ITenantScoped
     public static IReadOnlyList<OrderStatus> AllowedTransitionsFrom(OrderStatus status) =>
         Transitions[status];
 
+    /// <summary>
+    /// Un pedido cuenta como venta desde que se confirma: un borrador todavía puede cambiar y
+    /// uno cancelado no se cobra. Lo usan el dashboard y la analítica, así ambos cuadran.
+    /// </summary>
+    public static readonly OrderStatus[] SaleStatuses =
+        [OrderStatus.Confirmed, OrderStatus.Shipped, OrderStatus.Delivered];
+
     public bool CanTransitionTo(OrderStatus target) => Transitions[Status].Contains(target);
 
     /// <summary>
@@ -95,7 +102,7 @@ public class Order : BaseEntity, ITenantScoped
     {
         EnsureCanTransitionTo(OrderStatus.Shipped);
         foreach (var item in Items)
-            InventoryOf(item).CommitReservation(item.Quantity);
+            InventoryOf(item).CommitReservation(item.Quantity, utcNow, Id);
 
         Status = OrderStatus.Shipped;
         ShippedAt = utcNow;

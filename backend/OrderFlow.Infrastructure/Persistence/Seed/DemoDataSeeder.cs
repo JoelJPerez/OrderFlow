@@ -136,13 +136,7 @@ public static class DemoDataSeeder
                 UnitPrice = p.UnitPrice,
                 IsActive = p.IsActive,
                 CreatedAt = since,
-                Inventory = new InventoryItem
-                {
-                    TenantId = tenant.Id,
-                    QuantityOnHand = p.Stock,
-                    ReorderPoint = p.ReorderPoint,
-                    CreatedAt = since
-                }
+                Inventory = OpenInventory(tenant.Id, p, since)
             }))
             .ToList();
         db.Products.AddRange(products.Select(p => p.Entity));
@@ -194,6 +188,22 @@ public static class DemoDataSeeder
         }
 
         tenant.OrderSequence = sequence;
+    }
+
+    /// <summary>
+    /// Inventario con su saldo inicial en el kardex, fechado al alta del tenant: junto con los
+    /// despachos (que Ship registra con su fecha) da 90 días de historia de stock exacta.
+    /// </summary>
+    private static InventoryItem OpenInventory(Guid tenantId, ProductSeed seed, DateTime since)
+    {
+        var inventory = new InventoryItem { TenantId = tenantId, CreatedAt = since };
+        inventory.SetReorderPoint(seed.ReorderPoint);
+        inventory.RegisterOpeningStock(seed.Stock, since);
+
+        foreach (var movement in inventory.Movements)
+            movement.CreatedAt = since;
+
+        return inventory;
     }
 
     /// <summary>

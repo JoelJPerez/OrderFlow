@@ -22,6 +22,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<User> Users => Set<User>();
     public DbSet<Product> Products => Set<Product>();
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
+    public DbSet<InventoryMovement> InventoryMovements => Set<InventoryMovement>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
     public DbSet<OrderDailyStat> OrderDailyStats => Set<OrderDailyStat>();
@@ -68,6 +69,25 @@ public class AppDbContext : DbContext, IAppDbContext
             // uint + IsRowVersion → Npgsql lo mapea a la columna de sistema xmin
             // (no crea columna nueva): concurrencia optimista sin costo de almacenamiento.
             e.Property(i => i.RowVersion).IsRowVersion();
+        });
+
+        modelBuilder.Entity<InventoryMovement>(e =>
+        {
+            // Kardex: solo inserciones. El índice sirve a la historia de un producto por fecha.
+            e.HasIndex(m => new { m.TenantId, m.InventoryItemId, m.OccurredAt });
+            // El dominio agrega movimientos a un inventario ya cargado y el Id viene asignado
+            // desde BaseEntity: sin esto EF los tomaría como filas existentes (UPDATE → 409)
+            e.Property(m => m.Id).ValueGeneratedNever();
+            e.Property(m => m.Type).HasConversion<string>().HasMaxLength(20);
+            e.HasOne(m => m.InventoryItem)
+             .WithMany(i => i.Movements)
+             .HasForeignKey(m => m.InventoryItemId)
+             .OnDelete(DeleteBehavior.Restrict);
+            // Trazabilidad del despacho; un pedido nunca se borra físicamente
+            e.HasOne<Order>()
+             .WithMany()
+             .HasForeignKey(m => m.OrderId)
+             .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Order>(e =>

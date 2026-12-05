@@ -8,14 +8,20 @@ internal static class TestData
     public static readonly DateTime Now = new(2026, 12, 4, 15, 0, 0, DateTimeKind.Utc);
 
     public static Product Product(
-        string sku = "SKU-1", int onHand = 100, decimal unitPrice = 10m, bool isActive = true) => new()
+        string sku = "SKU-1", int onHand = 100, decimal unitPrice = 10m, bool isActive = true)
     {
-        Sku = sku,
-        Name = $"Producto {sku}",
-        UnitPrice = unitPrice,
-        IsActive = isActive,
-        Inventory = new InventoryItem { QuantityOnHand = onHand }
-    };
+        var inventory = new InventoryItem();
+        inventory.RegisterOpeningStock(onHand, Now.AddDays(-30));
+
+        return new Product
+        {
+            Sku = sku,
+            Name = $"Producto {sku}",
+            UnitPrice = unitPrice,
+            IsActive = isActive,
+            Inventory = inventory
+        };
+    }
 
     public static Order DraftOrder(params (Product Product, int Quantity)[] lines)
     {

@@ -10,10 +10,12 @@ namespace OrderFlow.Application.Features.Products.CreateProduct;
 public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand, ProductDto>
 {
     private readonly IAppDbContext _db;
+    private readonly TimeProvider _clock;
 
-    public CreateProductCommandHandler(IAppDbContext db)
+    public CreateProductCommandHandler(IAppDbContext db, TimeProvider clock)
     {
         _db = db;
+        _clock = clock;
     }
 
     public async Task<ProductDto> Handle(
@@ -27,11 +29,9 @@ public class CreateProductCommandHandler : IRequestHandler<CreateProductCommand,
         if (skuTaken)
             throw new ConflictException($"Ya existe un producto con SKU '{request.Sku}'.");
 
-        var inventory = new InventoryItem
-        {
-            QuantityOnHand = request.InitialStock,
-            QuantityReserved = 0
-        };
+        // El stock inicial entra por el dominio para que quede como primer movimiento del kardex
+        var inventory = new InventoryItem();
+        inventory.RegisterOpeningStock(request.InitialStock, _clock.GetUtcNow().UtcDateTime);
         inventory.SetReorderPoint(request.ReorderPoint);
 
         var product = new Product

@@ -16,10 +16,8 @@ public class GetDashboardQueryHandler : IRequestHandler<GetDashboardQuery, Dashb
     public const int DailySalesDays = 30;
     public const int LowStockListSize = 10;
 
-    // Un pedido cuenta como venta desde que se confirma: un borrador todavía puede
-    // cambiar y uno cancelado no se cobra.
-    private static readonly OrderStatus[] SaleStatuses =
-        [OrderStatus.Confirmed, OrderStatus.Shipped, OrderStatus.Delivered];
+    // Regla de venta del dominio (Confirmed, Shipped, Delivered), compartida con la analítica
+    private static readonly OrderStatus[] SaleStatuses = Order.SaleStatuses;
 
     private readonly IAppDbContext _db;
     private readonly TimeProvider _clock;

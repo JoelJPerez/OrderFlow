@@ -11,6 +11,9 @@ public interface IAppDbContext
     DbSet<User> Users { get; }
     DbSet<Product> Products { get; }
     DbSet<InventoryItem> InventoryItems { get; }
+
+    /// <summary>Kardex: movimientos físicos de inventario (solo inserción).</summary>
+    DbSet<InventoryMovement> InventoryMovements { get; }
     DbSet<Order> Orders { get; }
     DbSet<OrderItem> OrderItems { get; }
 

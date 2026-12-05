@@ -196,6 +196,22 @@ public class OrderStateMachineTests
         Assert.Equal(Now.AddHours(5), order.ShippedAt);
         Assert.Equal(23, ladder.Inventory!.QuantityOnHand);
         Assert.Equal(0, ladder.Inventory.QuantityReserved);
+
+        // El despacho queda en el kardex con su fecha y el pedido que lo originó
+        var shipment = ladder.Inventory.Movements.Last();
+        Assert.Equal((InventoryMovementType.Shipment, -2, Now.AddHours(5), (Guid?)order.Id),
+            (shipment.Type, shipment.QuantityChange, shipment.OccurredAt, shipment.OrderId));
+    }
+
+    [Fact]
+    public void Cancel_leaves_no_movement_in_the_ledger()
+    {
+        var gloves = Product("GLOVE", onHand: 30);
+        var order = DraftOrder((gloves, 12));
+
+        order.Cancel(Now, null);
+
+        Assert.Equal(InventoryMovementType.Opening, Assert.Single(gloves.Inventory!.Movements).Type);
     }
 
     [Fact]

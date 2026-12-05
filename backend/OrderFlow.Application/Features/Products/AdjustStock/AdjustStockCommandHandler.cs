@@ -9,10 +9,12 @@ namespace OrderFlow.Application.Features.Products.AdjustStock;
 public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, ProductDto>
 {
     private readonly IAppDbContext _db;
+    private readonly TimeProvider _clock;
 
-    public AdjustStockCommandHandler(IAppDbContext db)
+    public AdjustStockCommandHandler(IAppDbContext db, TimeProvider clock)
     {
         _db = db;
+        _clock = clock;
     }
 
     public async Task<ProductDto> Handle(AdjustStockCommand request, CancellationToken cancellationToken)
@@ -25,9 +27,10 @@ public class AdjustStockCommandHandler : IRequestHandler<AdjustStockCommand, Pro
         var inventory = product.Inventory
             ?? throw new InvalidOperationException($"El producto '{product.Sku}' no tiene inventario.");
 
-        // La regla (no bajar del stock reservado) vive en el dominio. Si otra petición
-        // modificó este inventario entre la lectura y el guardado, xmin lo detecta → 409.
-        inventory.AdjustStock(request.QuantityChange);
+        // La regla (no bajar del stock reservado) vive en el dominio, que además registra el
+        // movimiento en el kardex. Si otra petición modificó este inventario entre la lectura
+        // y el guardado, xmin lo detecta → 409.
+        inventory.AdjustStock(request.QuantityChange, _clock.GetUtcNow().UtcDateTime);
         await _db.SaveChangesAsync(cancellationToken);
 
         return ProductDto.FromEntity(product);

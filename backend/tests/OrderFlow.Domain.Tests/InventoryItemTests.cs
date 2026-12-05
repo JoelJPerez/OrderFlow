@@ -1,12 +1,91 @@
 using OrderFlow.Domain.Common;
 using OrderFlow.Domain.Entities;
+using static OrderFlow.Domain.Tests.TestData;
 
 namespace OrderFlow.Domain.Tests;
 
 public class InventoryItemTests
 {
-    private static InventoryItem Inventory(int onHand, int reserved = 0) =>
-        new() { QuantityOnHand = onHand, QuantityReserved = reserved };
+    private static readonly Guid OrderId = Guid.NewGuid();
+
+    // El saldo inicial entra por el kardex; las reservas no son movimientos físicos
+    private static InventoryItem Inventory(int onHand, int reserved = 0)
+    {
+        var inventory = new InventoryItem();
+        inventory.RegisterOpeningStock(onHand, Now.AddDays(-1));
+        inventory.QuantityReserved = reserved;
+        return inventory;
+    }
+
+    private static int LedgerBalance(InventoryItem inventory) =>
+        inventory.Movements.Sum(m => m.QuantityChange);
+
+    [Fact]
+    public void RegisterOpeningStock_records_the_first_movement()
+    {
+        var inventory = new InventoryItem();
+
+        inventory.RegisterOpeningStock(40, Now);
+
+        var opening = Assert.Single(inventory.Movements);
+        Assert.Equal((InventoryMovementType.Opening, 40, Now, (Guid?)null),
+            (opening.Type, opening.QuantityChange, opening.OccurredAt, opening.OrderId));
+        Assert.Equal(40, inventory.QuantityOnHand);
+    }
+
+    [Fact]
+    public void RegisterOpeningStock_of_zero_leaves_no_movement()
+    {
+        var inventory = new InventoryItem();
+
+        inventory.RegisterOpeningStock(0, Now);
+
+        Assert.Empty(inventory.Movements);
+        Assert.Equal(0, inventory.QuantityOnHand);
+    }
+
+    [Fact]
+    public void RegisterOpeningStock_only_happens_once()
+    {
+        var inventory = Inventory(onHand: 10);
+
+        Assert.Throws<DomainException>(() => inventory.RegisterOpeningStock(5, Now));
+        Assert.Throws<DomainException>(() => new InventoryItem().RegisterOpeningStock(-1, Now));
+        Assert.Equal(10, inventory.QuantityOnHand);
+    }
+
+    [Fact]
+    public void Shipments_and_adjustments_are_recorded_but_reservations_are_not()
+    {
+        var inventory = Inventory(onHand: 10);
+
+        inventory.TryReserve(4);
+        inventory.ReleaseReservation(1);
+        inventory.CommitReservation(3, Now, OrderId);
+        inventory.AdjustStock(-2, Now.AddHours(1));
+
+        (InventoryMovementType, int, Guid?)[] expected =
+        [
+            (InventoryMovementType.Opening, 10, null),
+            (InventoryMovementType.Shipment, -3, OrderId),
+            (InventoryMovementType.Adjustment, -2, null)
+        ];
+        Assert.Equal(expected, inventory.Movements.Select(m => (m.Type, m.QuantityChange, m.OrderId)));
+        Assert.Equal(Now.AddHours(1), inventory.Movements.Last().OccurredAt);
+        Assert.Equal(5, inventory.QuantityOnHand);
+        Assert.Equal(5, LedgerBalance(inventory));
+    }
+
+    [Fact]
+    public void A_rejected_operation_leaves_no_movement()
+    {
+        var inventory = Inventory(onHand: 10, reserved: 4);
+
+        Assert.Throws<DomainException>(() => inventory.AdjustStock(-7, Now));
+        Assert.Throws<DomainException>(() => inventory.CommitReservation(5, Now, OrderId));
+
+        Assert.Single(inventory.Movements);
+    }
 
     [Fact]
     public void TryReserve_within_available_reserves()
@@ -60,7 +139,7 @@ public class InventoryItemTests
     {
         var inventory = Inventory(onHand: 10, reserved: 4);
 
-        inventory.CommitReservation(4);
+        inventory.CommitReservation(4, Now, OrderId);
 
         Assert.Equal(6, inventory.QuantityOnHand);
         Assert.Equal(0, inventory.QuantityReserved);
@@ -74,7 +153,7 @@ public class InventoryItemTests
     {
         var inventory = Inventory(onHand: 10, reserved: 4);
 
-        Assert.Throws<DomainException>(() => inventory.CommitReservation(quantity));
+        Assert.Throws<DomainException>(() => inventory.CommitReservation(quantity, Now, OrderId));
         Assert.Equal((10, 4), (inventory.QuantityOnHand, inventory.QuantityReserved));
     }
 
@@ -85,7 +164,7 @@ public class InventoryItemTests
     {
         var inventory = Inventory(onHand: 10, reserved: 4);
 
-        inventory.AdjustStock(change);
+        inventory.AdjustStock(change, Now);
 
         Assert.Equal(expectedOnHand, inventory.QuantityOnHand);
         Assert.Equal(4, inventory.QuantityReserved);
@@ -96,7 +175,7 @@ public class InventoryItemTests
     {
         var inventory = Inventory(onHand: 10, reserved: 4);
 
-        var ex = Assert.Throws<DomainException>(() => inventory.AdjustStock(-7));
+        var ex = Assert.Throws<DomainException>(() => inventory.AdjustStock(-7, Now));
 
         Assert.Contains("reservadas", ex.Message);
         Assert.Equal(10, inventory.QuantityOnHand);
@@ -105,7 +184,7 @@ public class InventoryItemTests
     [Fact]
     public void AdjustStock_rejects_zero()
     {
-        Assert.Throws<DomainException>(() => Inventory(onHand: 10).AdjustStock(0));
+        Assert.Throws<DomainException>(() => Inventory(onHand: 10).AdjustStock(0, Now));
     }
 
     [Theory]
@@ -150,8 +229,8 @@ public class InventoryItemTests
                 {
                     case 0: inventory.TryReserve(quantity); break;
                     case 1: inventory.ReleaseReservation(quantity); break;
-                    case 2: inventory.CommitReservation(quantity); break;
-                    default: inventory.AdjustStock(quantity); break;
+                    case 2: inventory.CommitReservation(quantity, Now, OrderId); break;
+                    default: inventory.AdjustStock(quantity, Now); break;
                 }
             }
             catch (DomainException)
@@ -161,6 +240,8 @@ public class InventoryItemTests
 
             Assert.InRange(inventory.QuantityReserved, 0, inventory.QuantityOnHand);
             Assert.True(inventory.QuantityAvailable >= 0, $"Disponible negativo en el paso {step}.");
+            // El kardex y el saldo nunca se separan: la suma de los movimientos es el stock físico
+            Assert.Equal(inventory.QuantityOnHand, LedgerBalance(inventory));
         }
     }
 }
