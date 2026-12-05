@@ -1,4 +1,5 @@
-﻿using System.Reflection;
+﻿using System.Globalization;
+using System.Reflection;
 using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -20,6 +21,10 @@ public static class DependencyInjection
             cfg.AddOpenBehavior(typeof(Common.Behaviors.TransactionBehavior<,>));
         });
         services.AddValidatorsFromAssembly(assembly);
+
+        // Mensajes de validación siempre en español: sin esto dependen de la cultura del
+        // servidor, y en un contenedor Linux (cultura invariante) saldrían en inglés.
+        ValidatorOptions.Global.LanguageManager.Culture = CultureInfo.GetCultureInfo("es");
 
         services.AddScoped<IOrderNumberGenerator, OrderNumberGenerator>();
         // Reloj inyectable: los handlers no llaman DateTime.UtcNow directamente (testeable)
