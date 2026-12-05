@@ -17,6 +17,10 @@ Content-Type: application/json
 GET {{baseUrl}}/api/auth/me
 Authorization: Bearer {{login.response.body.$.token}}
 
+### Dashboard: pedidos por estado, ventas del mes, ventas diarias y stock bajo
+GET {{baseUrl}}/api/dashboard
+Authorization: Bearer {{login.response.body.$.token}}
+
 ### Productos (búsqueda por nombre o SKU, paginado)
 # @name products
 GET {{baseUrl}}/api/products?search=acme&page=1&pageSize=20

@@ -2,6 +2,7 @@
 using Npgsql;
 using OrderFlow.Application.Common.Exceptions;
 using OrderFlow.Application.Common.Interfaces;
+using OrderFlow.Application.Common.ReadModels;
 using OrderFlow.Domain.Common;
 using OrderFlow.Domain.Entities;
 
@@ -23,6 +24,7 @@ public class AppDbContext : DbContext, IAppDbContext
     public DbSet<InventoryItem> InventoryItems => Set<InventoryItem>();
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderDailyStat> OrderDailyStats => Set<OrderDailyStat>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -100,6 +102,16 @@ public class AppDbContext : DbContext, IAppDbContext
              .OnDelete(DeleteBehavior.Restrict);
         });
 
+        // ---- Modelos de lectura (vistas SQL, creadas en migraciones) ----
+
+        modelBuilder.Entity<OrderDailyStat>(e =>
+        {
+            e.HasNoKey();
+            e.ToView("OrderDailyStats");
+            e.Property(s => s.Status).HasConversion<string>().HasMaxLength(20);
+            e.Property(s => s.TotalAmount).HasPrecision(18, 2);
+        });
+
         // ---- Global query filters: tenant + soft delete ----
         // Se aplica dinámicamente a toda entidad ITenantScoped,
         // así no se olvida ninguna al agregar entidades futuras.
@@ -108,8 +120,14 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             if (typeof(ITenantScoped).IsAssignableFrom(entityType.ClrType))
             {
+                // Entidades: tenant + soft delete. Modelos de lectura (sin BaseEntity): solo
+                // tenant, porque la vista ya excluye las filas eliminadas.
+                var filter = typeof(BaseEntity).IsAssignableFrom(entityType.ClrType)
+                    ? nameof(SetTenantFilter)
+                    : nameof(SetTenantOnlyFilter);
+
                 var method = typeof(AppDbContext)
-                    .GetMethod(nameof(SetTenantFilter),
+                    .GetMethod(filter,
                         System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
                     .MakeGenericMethod(entityType.ClrType);
 
@@ -133,6 +151,14 @@ public class AppDbContext : DbContext, IAppDbContext
     {
         modelBuilder.Entity<T>().HasQueryFilter(e =>
             !e.IsDeleted &&
+            _tenantProvider.TenantId != null &&
+            e.TenantId == _tenantProvider.TenantId);
+    }
+
+    private void SetTenantOnlyFilter<T>(ModelBuilder modelBuilder)
+        where T : class, ITenantScoped
+    {
+        modelBuilder.Entity<T>().HasQueryFilter(e =>
             _tenantProvider.TenantId != null &&
             e.TenantId == _tenantProvider.TenantId);
     }
