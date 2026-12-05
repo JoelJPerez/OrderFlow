@@ -50,6 +50,16 @@ export const router = createBrowserRouter([
             lazy: { Component: async () => (await import('../features/orders/OrderDetailPage')).default },
           },
           {
+            path: 'users',
+            element: <RequireCapability capability="manageUsers" />,
+            children: [
+              {
+                index: true,
+                lazy: { Component: async () => (await import('../features/users/UsersPage')).default },
+              },
+            ],
+          },
+          {
             path: '*',
             element: (
               <StatusScreen
