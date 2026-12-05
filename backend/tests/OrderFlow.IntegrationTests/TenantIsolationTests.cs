@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using OrderFlow.Application.Common.Models;
+using OrderFlow.Application.Features.Analytics.GetFulfillment;
+using OrderFlow.Application.Features.Analytics.GetInventoryTurnover;
+using OrderFlow.Application.Features.Analytics.GetSalesByPeriod;
+using OrderFlow.Application.Features.Analytics.GetTopProducts;
 using OrderFlow.Application.Features.Dashboard.GetDashboard;
 using OrderFlow.Application.Features.Orders.Common;
 using OrderFlow.Application.Features.Products.Common;
@@ -95,5 +99,61 @@ public class TenantIsolationTests(OrderFlowApiFactory factory)
         Assert.Equal(0, globexDashboard.CurrentMonth.OrderCount);
         Assert.Equal(0, globexDashboard.LowStockCount);
         Assert.Empty(globexDashboard.LowStockProducts);
+    }
+
+    [Fact]
+    public async Task Analytics_only_see_the_callers_tenant()
+    {
+        var acme = await factory.RegisterTenantAsync();
+        var globex = await factory.RegisterTenantAsync();
+        await SellAndDeliverAsync(acme, "ISO-AN-A", quantity: 2, unitPrice: 30m);
+        await SellAndDeliverAsync(globex, "ISO-AN-G", quantity: 5, unitPrice: 7m);
+        await factory.SyncReportingAsync();
+
+        foreach (var (tenant, sku, revenue) in new[] { (acme, "ISO-AN-A", 60m), (globex, "ISO-AN-G", 35m) })
+        {
+            var sales = await tenant.Admin.GetJsonAsync<SalesReportDto>("/api/analytics/sales");
+            var top = await tenant.Admin.GetJsonAsync<TopProductsReportDto>("/api/analytics/top-products");
+            var fulfillment = await tenant.Admin.GetJsonAsync<FulfillmentReportDto>("/api/analytics/fulfillment");
+            var turnover = await tenant.Admin.GetJsonAsync<InventoryTurnoverReportDto>("/api/analytics/inventory-turnover");
+
+            Assert.Equal((revenue, 1), (sales.Totals.Revenue, sales.Totals.Orders));
+            Assert.Equal(sku, Assert.Single(top.Items).Sku);
+            Assert.Equal(1, fulfillment.DeliveredOrders);
+            Assert.Equal(sku, Assert.Single(turnover.Items).Sku);
+        }
+    }
+
+    [Fact]
+    public async Task Row_level_security_filters_hand_written_sql_in_the_reporting_database()
+    {
+        var acme = await factory.RegisterTenantAsync();
+        var globex = await factory.RegisterTenantAsync();
+        var acmeId = await acme.GetTenantIdAsync();
+        var globexId = await globex.GetTenantIdAsync();
+        await SellAndDeliverAsync(acme, "ISO-RLS-A", quantity: 1, unitPrice: 10m);
+        await SellAndDeliverAsync(globex, "ISO-RLS-G", quantity: 1, unitPrice: 10m);
+        await factory.SyncReportingAsync();
+
+        // Ni el filtro de EF ni un WHERE: solo la política de la base decide qué filas se ven
+        const string globexOrders = "SELECT COUNT(*) FROM rpt.FactOrder WHERE TenantId = @globex";
+        Assert.Equal(0, await factory.ReportingCountAsync(globexOrders, acmeId, ("@globex", globexId)));
+        Assert.Equal(1, await factory.ReportingCountAsync(globexOrders, globexId, ("@globex", globexId)));
+
+        // Sin tenant en la sesión, ninguna tabla con tenant devuelve filas
+        foreach (var table in new[] { "DimProduct", "FactOrder", "FactOrderLine", "FactInventoryMovement" })
+            Assert.Equal(0, await factory.ReportingCountAsync($"SELECT COUNT(*) FROM rpt.{table}"));
+
+        // El contexto es de solo lectura: una sesión no puede cambiarse de tenant
+        await Assert.ThrowsAsync<Microsoft.Data.SqlClient.SqlException>(() => factory.ReportingCountAsync(
+            "EXEC sys.sp_set_session_context @key = N'TenantId', @value = @globex; SELECT 0;", acmeId, ("@globex", globexId)));
+    }
+
+    private static async Task SellAndDeliverAsync(TestTenant tenant, string sku, int quantity, decimal unitPrice)
+    {
+        var product = await tenant.Admin.CreateProductAsync(sku, stock: 10, unitPrice: unitPrice);
+        var order = await tenant.Admin.CreateOrderOkAsync((product.Id, quantity));
+        foreach (var action in new[] { "confirm", "ship", "deliver" })
+            await tenant.Admin.TransitionAsync(order.Id, action);
     }
 }
