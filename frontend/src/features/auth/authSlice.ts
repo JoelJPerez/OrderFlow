@@ -4,11 +4,14 @@ import { loadToken } from './tokenStorage'
 interface AuthState {
   /** JWT de la sesión. El perfil del usuario no se guarda aquí: vive en la caché de GET /api/auth/me. */
   token: string | null
-  /** true si la sesión se cerró sola (token vencido o usuario dado de baja): el login lo avisa. */
-  expired: boolean
+  /**
+   * Por qué terminó la última sesión: 'expired' (token vencido o usuario dado de baja) se
+   * avisa en el login y conserva la página a la que volver; 'logout' empieza de cero.
+   */
+  endReason: 'expired' | 'logout' | null
 }
 
-const initialState: AuthState = { token: loadToken(), expired: false }
+const initialState: AuthState = { token: loadToken(), endReason: null }
 
 const authSlice = createSlice({
   name: 'auth',
@@ -16,23 +19,24 @@ const authSlice = createSlice({
   reducers: {
     loggedIn(state, action: PayloadAction<string>) {
       state.token = action.payload
-      state.expired = false
+      state.endReason = null
     },
     loggedOut(state) {
       state.token = null
-      state.expired = false
+      state.endReason = 'logout'
     },
     sessionExpired(state) {
       state.token = null
-      state.expired = true
+      state.endReason = 'expired'
     },
   },
   selectors: {
     selectToken: (state) => state.token,
-    selectSessionExpired: (state) => state.expired,
+    selectSessionExpired: (state) => state.endReason === 'expired',
+    selectLoggedOut: (state) => state.endReason === 'logout',
   },
 })
 
 export const { loggedIn, loggedOut, sessionExpired } = authSlice.actions
-export const { selectToken, selectSessionExpired } = authSlice.selectors
+export const { selectToken, selectSessionExpired, selectLoggedOut } = authSlice.selectors
 export const authReducer = authSlice.reducer

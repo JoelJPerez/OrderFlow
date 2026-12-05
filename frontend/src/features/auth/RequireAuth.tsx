@@ -5,7 +5,7 @@ import { toApiError } from '../../api/problemDetails'
 import LoadingScreen from '../../components/LoadingScreen'
 import StatusScreen from '../../components/StatusScreen'
 import { useMeQuery } from './authApi'
-import { selectToken } from './authSlice'
+import { selectLoggedOut, selectToken } from './authSlice'
 
 /**
  * Guarda de las rutas privadas. Sin token → login (recordando a dónde se quería ir).
@@ -14,9 +14,11 @@ import { selectToken } from './authSlice'
 export default function RequireAuth() {
   const location = useLocation()
   const token = useAppSelector(selectToken)
+  const loggedOut = useAppSelector(selectLoggedOut)
   const { data: user, error, refetch } = useMeQuery(undefined, { skip: !token })
 
-  if (!token) return <Navigate to="/login" replace state={{ from: location }} />
+  // Tras un logout explícito no se recuerda la página: el próximo usuario puede tener otro rol
+  if (!token) return <Navigate to="/login" replace state={loggedOut ? undefined : { from: location }} />
   if (user) return <Outlet />
 
   // Un 401 ya cerró la sesión en baseApi: el próximo render redirige al login
