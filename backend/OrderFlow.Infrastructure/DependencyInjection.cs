@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Infrastructure.Persistence;
 using OrderFlow.Infrastructure.Reporting;
+using OrderFlow.Infrastructure.Reporting.Sync;
 using OrderFlow.Infrastructure.Services;
 
 namespace OrderFlow.Infrastructure;
@@ -28,6 +29,11 @@ public static class DependencyInjection
                 .MigrationsHistoryTable("__EFMigrationsHistory", ReportingDbContext.Schema))
             .AddInterceptors(sp.GetRequiredService<TenantSessionContextInterceptor>()));
         services.AddScoped<IReportingDbContext>(sp => sp.GetRequiredService<ReportingDbContext>());
+
+        // Sync incremental PostgreSQL → SQL Server, alojado en la propia API
+        services.Configure<ReportingSyncOptions>(configuration.GetSection(ReportingSyncOptions.Section));
+        services.AddSingleton<ReportingSynchronizer>();
+        services.AddHostedService<ReportingSyncWorker>();
         
         return services;
     }

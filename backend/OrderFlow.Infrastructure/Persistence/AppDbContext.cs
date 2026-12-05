@@ -57,6 +57,8 @@ public class AppDbContext : DbContext, IAppDbContext
             e.Property(p => p.Sku).HasMaxLength(64).IsRequired();
             e.Property(p => p.Name).HasMaxLength(200).IsRequired();
             e.Property(p => p.UnitPrice).HasPrecision(18, 2);
+            // Keyset del sync incremental hacia reporting
+            e.HasIndex(p => new { p.ChangedAt, p.Id });
         });
 
         modelBuilder.Entity<InventoryItem>(e =>
@@ -75,6 +77,7 @@ public class AppDbContext : DbContext, IAppDbContext
         {
             // Kardex: solo inserciones. El índice sirve a la historia de un producto por fecha.
             e.HasIndex(m => new { m.TenantId, m.InventoryItemId, m.OccurredAt });
+            e.HasIndex(m => new { m.ChangedAt, m.Id });
             // El dominio agrega movimientos a un inventario ya cargado y el Id viene asignado
             // desde BaseEntity: sin esto EF los tomaría como filas existentes (UPDATE → 409)
             e.Property(m => m.Id).ValueGeneratedNever();
@@ -96,6 +99,7 @@ public class AppDbContext : DbContext, IAppDbContext
             // Índices para los listados del lado de lectura (filtro por estado, orden por fecha)
             e.HasIndex(o => new { o.TenantId, o.Status });
             e.HasIndex(o => new { o.TenantId, o.CreatedAt });
+            e.HasIndex(o => new { o.ChangedAt, o.Id });
             e.Property(o => o.OrderNumber).HasMaxLength(32).IsRequired();
             e.Property(o => o.CustomerName).HasMaxLength(200).IsRequired();
             e.Property(o => o.CustomerEmail).HasMaxLength(320);
@@ -217,6 +221,8 @@ public class AppDbContext : DbContext, IAppDbContext
     private void ApplyAuditAndTenantRules()
     {
         var tenantId = _tenantProvider.TenantId;
+        // Un mismo instante para todo el SaveChanges: el agregado cambia junto
+        var now = DateTime.UtcNow;
 
         foreach (var entry in ChangeTracker.Entries<BaseEntity>())
         {
@@ -230,17 +236,20 @@ public class AppDbContext : DbContext, IAppDbContext
                     {
                         scoped.TenantId = tenantId.Value;
                     }
+                    entry.Entity.ChangedAt = now;
                     break;
 
                 case EntityState.Modified:
-                    entry.Entity.UpdatedAt = DateTime.UtcNow;
+                    entry.Entity.UpdatedAt = now;
+                    entry.Entity.ChangedAt = now;
                     break;
 
                 case EntityState.Deleted:
                     // Soft delete: convertir deletes físicos en lógicos
                     entry.State = EntityState.Modified;
                     entry.Entity.IsDeleted = true;
-                    entry.Entity.UpdatedAt = DateTime.UtcNow;
+                    entry.Entity.UpdatedAt = now;
+                    entry.Entity.ChangedAt = now;
                     break;
             }
         }

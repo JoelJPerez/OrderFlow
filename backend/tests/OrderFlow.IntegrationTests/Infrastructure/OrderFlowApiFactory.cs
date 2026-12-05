@@ -75,6 +75,8 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
             ["Jwt:Audience"] = "OrderFlow.Client",
             ["Database:MigrateOnStartup"] = "true",
             ["Database:SeedDemoData"] = "false",
+            // Sin timer: los tests sincronizan a mano y comprueban cada corrida
+            ["Reporting:Sync:Enabled"] = "false",
             ["Logging:LogLevel:Default"] = "Warning",
             // En una base nueva EF registra como error la consulta inicial al historial de migraciones
             ["Logging:LogLevel:Microsoft.EntityFrameworkCore.Database.Command"] = "None"
