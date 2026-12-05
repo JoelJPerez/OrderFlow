@@ -16,5 +16,8 @@
   "Database": {
     "MigrateOnStartup": true,
     "SeedDemoData": true
+  },
+  "Cors": {
+    "AllowedOrigins": [ "http://localhost:5173" ]
   }
 }

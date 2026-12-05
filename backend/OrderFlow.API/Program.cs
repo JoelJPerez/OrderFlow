@@ -59,6 +59,20 @@ builder.Services
 
 builder.Services.AddAuthorizationBuilder().AddOrderFlowPolicies();
 
+// CORS solo en Development: el servidor de Vite corre en otro origen (localhost:5173).
+// El token viaja en el header Authorization, así que no hacen falta credenciales (cookies).
+const string FrontendCorsPolicy = "Frontend";
+if (builder.Environment.IsDevelopment())
+{
+    var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+                         ?? ["http://localhost:5173"];
+
+    builder.Services.AddCors(options => options.AddPolicy(FrontendCorsPolicy, policy => policy
+        .WithOrigins(allowedOrigins)
+        .AllowAnyHeader()
+        .AllowAnyMethod()));
+}
+
 var app = builder.Build();
 
 // Base de datos: en Development se aplican las migraciones y se cargan datos demo al
@@ -76,6 +90,9 @@ if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
     app.UseSwaggerUI();
+
+    // Antes de la autenticación: el preflight (OPTIONS) no lleva token y se responde aquí
+    app.UseCors(FrontendCorsPolicy);
 }
 
 //app.UseHttpsRedirection();
