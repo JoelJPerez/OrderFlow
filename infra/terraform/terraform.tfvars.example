@@ -1,0 +1,15 @@
+# Copiar a terraform.tfvars (git lo ignora) y ajustar.
+
+aws_region  = "us-east-1"
+project     = "orderflow"
+environment = "prod"
+
+# Demo barata: sin NAT Gateway (tareas en subredes públicas), una instancia y sin protección
+# contra borrado. Para producción real: true, 2 o más y true.
+enable_nat_gateway  = false
+api_desired_count   = 1
+deletion_protection = false
+seed_demo_data      = true
+
+github_repository    = "JoelJPerez/OrderFlow"
+github_deploy_branch = "master"

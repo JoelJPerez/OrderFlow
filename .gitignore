@@ -44,6 +44,15 @@ appsettings.Local.json
 pgdata/
 
 ###############
+# Terraform
+###############
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+crash.log
+
+###############
 # OS
 ###############
 Thumbs.db
