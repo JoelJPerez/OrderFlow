@@ -1,0 +1,166 @@
+# Manual deployment to AWS (infra/terraform). It only runs from the Actions tab, never on push.
+#
+# Repository secret:    AWS_DEPLOY_ROLE_ARN (output github_deploy_role_arn)
+# Repository variables: AWS_REGION, ECR_REPOSITORY_URL, ECS_CLUSTER, ECS_SERVICE,
+#                       API_TASK_FAMILY, MIGRATOR_TASK_FAMILY, TASK_SUBNET_IDS (comma separated),
+#                       TASK_SECURITY_GROUP_ID, TASK_ASSIGN_PUBLIC_IP, FRONTEND_BUCKET,
+#                       CLOUDFRONT_DISTRIBUTION_ID (all of them are Terraform outputs)
+#
+# Order: image → migrations (one-off task, must exit 0) → API rollout → frontend.
+
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ${{ vars.AWS_REGION }}
+  IMAGE: ${{ vars.ECR_REPOSITORY_URL }}:${{ github.sha }}
+
+jobs:
+  image:
+    name: Build and push the API image
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push
+        run: |
+          docker build --file backend/OrderFlow.API/Dockerfile --tag "$IMAGE" backend
+          docker push "$IMAGE"
+
+  migrate:
+    name: Run database migrations
+    needs: image
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download the migrator task definition
+        run: |
+          aws ecs describe-task-definition --task-definition "${{ vars.MIGRATOR_TASK_FAMILY }}" \
+            --query taskDefinition > migrator-task.json
+
+      - name: Point it to the new image
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: migrator-task.json
+          container-name: migrator
+          image: ${{ env.IMAGE }}
+
+      - name: Register it and run it once
+        env:
+          TASK_DEFINITION_FILE: ${{ steps.render.outputs.task-definition }}
+        run: |
+          set -euo pipefail
+          task_definition_arn=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TASK_DEFINITION_FILE" \
+            --query taskDefinition.taskDefinitionArn --output text)
+
+          task_arn=$(aws ecs run-task \
+            --cluster "${{ vars.ECS_CLUSTER }}" \
+            --task-definition "$task_definition_arn" \
+            --launch-type FARGATE \
+            --network-configuration "awsvpcConfiguration={subnets=[${{ vars.TASK_SUBNET_IDS }}],securityGroups=[${{ vars.TASK_SECURITY_GROUP_ID }}],assignPublicIp=${{ vars.TASK_ASSIGN_PUBLIC_IP }}}" \
+            --query 'tasks[0].taskArn' --output text)
+
+          echo "Migration task: $task_arn"
+          aws ecs wait tasks-stopped --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$task_arn"
+
+          exit_code=$(aws ecs describe-tasks --cluster "${{ vars.ECS_CLUSTER }}" --tasks "$task_arn" \
+            --query 'tasks[0].containers[0].exitCode' --output text)
+          if [ "$exit_code" != "0" ]; then
+            echo "::error::The migrations failed (exit code $exit_code). The API was not updated."
+            exit 1
+          fi
+
+  api:
+    name: Roll out the API
+    needs: migrate
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Download the API task definition
+        run: |
+          aws ecs describe-task-definition --task-definition "${{ vars.API_TASK_FAMILY }}" \
+            --query taskDefinition > api-task.json
+
+      - name: Point it to the new image
+        id: render
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: api-task.json
+          container-name: api
+          image: ${{ env.IMAGE }}
+
+      # Rolling deployment; the circuit breaker rolls back if the new tasks fail /health/ready
+      - uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with:
+          task-definition: ${{ steps.render.outputs.task-definition }}
+          cluster: ${{ vars.ECS_CLUSTER }}
+          service: ${{ vars.ECS_SERVICE }}
+          wait-for-service-stability: true
+
+  frontend:
+    name: Publish the frontend
+    needs: api
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Without VITE_API_URL the SPA calls /api on its own origin (CloudFront)
+      - name: Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload to S3 and invalidate index.html
+        run: |
+          set -euo pipefail
+          bucket="s3://${{ vars.FRONTEND_BUCKET }}"
+          # Hashed file names: cached for a year. index.html: always revalidated.
+          aws s3 sync frontend/dist/assets "$bucket/assets" --delete \
+            --cache-control "public, max-age=31536000, immutable"
+          aws s3 sync frontend/dist "$bucket" --delete --exclude "assets/*" \
+            --cache-control "no-cache"
+          aws cloudfront create-invalidation \
+            --distribution-id "${{ vars.CLOUDFRONT_DISTRIBUTION_ID }}" --paths "/index.html"
