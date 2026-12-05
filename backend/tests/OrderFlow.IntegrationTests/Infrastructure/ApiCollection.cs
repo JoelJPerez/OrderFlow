@@ -4,5 +4,5 @@ namespace OrderFlow.IntegrationTests.Infrastructure;
 [CollectionDefinition(Name)]
 public sealed class ApiCollection : ICollectionFixture<OrderFlowApiFactory>
 {
-    public const string Name = "API sobre PostgreSQL";
+    public const string Name = "API sobre PostgreSQL y SQL Server";
 }

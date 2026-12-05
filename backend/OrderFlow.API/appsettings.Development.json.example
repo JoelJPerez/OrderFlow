@@ -6,7 +6,8 @@
     }
   },
   "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5434;Database=orderflow_dev;Username=orderflow;Password=devpassword"
+    "DefaultConnection": "Host=localhost;Port=5434;Database=orderflow_dev;Username=orderflow;Password=devpassword",
+    "Reporting": "Server=localhost,1435;Database=orderflow_reporting;User Id=sa;Password=DevPassword123!;TrustServerCertificate=True;Application Name=OrderFlow.API"
   },
   "Jwt": {
     "Secret": "CHANGE_ME-local-dev-secret-at-least-32-characters",

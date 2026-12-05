@@ -1,8 +1,10 @@
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using OrderFlow.Infrastructure.Persistence.Seed;
+using OrderFlow.Infrastructure.Reporting;
 
 namespace OrderFlow.Infrastructure.Persistence;
 
@@ -55,6 +57,30 @@ public static class DatabaseInitializer
                 "esté corriendo (docker compose -f docker-compose.dev.yml up -d) y que la cadena de " +
                 "conexión use el puerto 5434 y las credenciales del compose.",
                 db.Database.GetDbConnection().DataSource, ex.Message);
+            throw;
+        }
+
+        if (applyMigrations)
+            await MigrateReportingAsync(scope.ServiceProvider, logger, cancellationToken);
+    }
+
+    // La base de reporting solo necesita su esquema: el sync la llena desde PostgreSQL
+    private static async Task MigrateReportingAsync(
+        IServiceProvider services, ILogger logger, CancellationToken cancellationToken)
+    {
+        var reporting = services.GetRequiredService<ReportingDbContext>();
+        try
+        {
+            await reporting.Database.MigrateAsync(cancellationToken);
+            logger.LogInformation("Base de reporting al día: migraciones aplicadas.");
+        }
+        catch (SqlException ex)
+        {
+            logger.LogCritical(ex,
+                "No se pudo inicializar SQL Server en {DataSource}: {Message}. Verifica que el contenedor " +
+                "esté sano (docker compose -f docker-compose.dev.yml up -d --wait) y que la cadena " +
+                "'Reporting' use el puerto 1435 y la contraseña del compose.",
+                reporting.Database.GetDbConnection().DataSource, ex.Message);
             throw;
         }
     }

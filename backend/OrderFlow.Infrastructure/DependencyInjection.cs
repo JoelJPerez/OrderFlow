@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using OrderFlow.Application.Common.Interfaces;
 using OrderFlow.Infrastructure.Persistence;
+using OrderFlow.Infrastructure.Reporting;
 using OrderFlow.Infrastructure.Services;
 
 namespace OrderFlow.Infrastructure;
@@ -19,6 +20,14 @@ public static class DependencyInjection
         services.AddDbContext<AppDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString("DefaultConnection")));     
         services.AddScoped<ICurrentUserService, CurrentUserService>();
+
+        // Reporting: SQL Server con el tenant en SESSION_CONTEXT para Row-Level Security
+        services.AddSingleton<TenantSessionContextInterceptor>();
+        services.AddDbContext<ReportingDbContext>((sp, options) => options
+            .UseSqlServer(configuration.GetConnectionString("Reporting"), sql => sql
+                .MigrationsHistoryTable("__EFMigrationsHistory", ReportingDbContext.Schema))
+            .AddInterceptors(sp.GetRequiredService<TenantSessionContextInterceptor>()));
+        services.AddScoped<IReportingDbContext>(sp => sp.GetRequiredService<ReportingDbContext>());
         
         return services;
     }

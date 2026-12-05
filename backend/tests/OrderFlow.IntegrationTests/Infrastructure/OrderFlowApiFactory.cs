@@ -1,15 +1,18 @@
 using System.Globalization;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Testcontainers.MsSql;
 using Testcontainers.PostgreSql;
 
 namespace OrderFlow.IntegrationTests.Infrastructure;
 
 /// <summary>
-/// La API real (Program) sobre un PostgreSQL efímero en Docker, con las migraciones reales.
+/// La API real (Program) sobre un PostgreSQL y un SQL Server efímeros en Docker, con las
+/// migraciones reales.
 /// Un solo contenedor por corrida: cada test registra sus propios tenants, así que el
 /// aislamiento por tenant también aísla los tests entre sí y no hace falta limpiar la base.
 /// </summary>
@@ -17,6 +20,15 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
 {
     // Misma imagen que docker-compose.dev.yml
     private readonly PostgreSqlContainer _postgres = new PostgreSqlBuilder("postgres:16-alpine").Build();
+    private readonly MsSqlContainer _sqlServer =
+        new MsSqlBuilder("mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04").Build();
+
+    /// <summary>Cadena de la base de reporting (el contenedor trae solo master).</summary>
+    public string ReportingConnectionString => new SqlConnectionStringBuilder(_sqlServer.GetConnectionString())
+    {
+        InitialCatalog = "orderflow_reporting",
+        ApplicationName = "OrderFlow.API"
+    }.ConnectionString;
 
     public OrderFlowApiFactory()
     {
@@ -28,14 +40,15 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
 
     public async Task InitializeAsync()
     {
-        await _postgres.StartAsync();
+        await Task.WhenAll(_postgres.StartAsync(), _sqlServer.StartAsync());
 
         // Arranca el host (aplica las migraciones) y verifica que apunta al contenedor,
-        // nunca a la base de desarrollo, antes de que un test escriba algo.
+        // nunca a las bases de desarrollo, antes de que un test escriba algo.
         var configuration = Services.GetRequiredService<IConfiguration>();
         var environment = Services.GetRequiredService<IHostEnvironment>();
 
         if (configuration.GetConnectionString("DefaultConnection") != _postgres.GetConnectionString() ||
+            configuration.GetConnectionString("Reporting") != ReportingConnectionString ||
             !environment.IsEnvironment("Testing"))
         {
             throw new InvalidOperationException("La API de pruebas no está usando el contenedor de Testcontainers.");
@@ -45,7 +58,7 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();
-        await _postgres.DisposeAsync();
+        await Task.WhenAll(_postgres.DisposeAsync().AsTask(), _sqlServer.DisposeAsync().AsTask());
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -56,6 +69,7 @@ public sealed class OrderFlowApiFactory : WebApplicationFactory<Program>, IAsync
         builder.ConfigureAppConfiguration((_, config) => config.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["ConnectionStrings:DefaultConnection"] = _postgres.GetConnectionString(),
+            ["ConnectionStrings:Reporting"] = ReportingConnectionString,
             ["Jwt:Secret"] = "integration-tests-secret-with-at-least-32-characters",
             ["Jwt:Issuer"] = "OrderFlow.API",
             ["Jwt:Audience"] = "OrderFlow.Client",
